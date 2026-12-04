@@ -33,6 +33,7 @@ import { HoloGlitchFlash, ShimmerText } from './motion/HoloEffects';
 import { MagneticGlowButton } from './motion/MagneticGlowButton';
 import { SpillwayCardDeck, type SpillwayDeckItem } from './motion/SpillwayCardDeck';
 import { SpotlightBeamPanel } from './motion/SpotlightBeamPanel';
+import { PwaInstallButton } from './PwaInstallButton';
 import { requestLandscapeFullscreen, useViewportMode } from './useViewportMode';
 
 interface LoadoutHubProps {
@@ -449,7 +450,7 @@ export function LoadoutHub({
             })}
           </div>
 
-          {/* Shards Counter + Fullscreen Trigger */}
+          {/* Shards Counter + PWA Install + Fullscreen Trigger */}
           <div className="flex shrink-0 items-center gap-1.5">
             <div
               className="game-chamfer-sm flex items-center gap-1 bg-amber-500/18 px-2 py-1"
@@ -462,6 +463,7 @@ export function LoadoutHub({
                 {saveRecord.gemShards}
               </span>
             </div>
+            <PwaInstallButton compact />
             <button
               type="button"
               onClick={() => {
@@ -1280,6 +1282,8 @@ export function LoadoutHub({
               </p>
             </div>
           </div>
+
+          <PwaInstallButton />
 
           <motion.div
             key={saveRecord.gemShards}

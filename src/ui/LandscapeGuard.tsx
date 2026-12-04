@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { PwaInstallButton } from './PwaInstallButton';
 import { requestLandscapeFullscreen } from './useViewportMode';
 
 interface LandscapeGuardProps {
@@ -60,6 +61,8 @@ export function LandscapeGuard({ visible }: LandscapeGuardProps) {
         >
           ⟳ FULLSCREEN LANDSCAPE
         </button>
+
+        <PwaInstallButton fullWidth className="mt-2.5" />
 
         <p className="mt-3 text-[10px] tracking-[0.16em] text-slate-400 uppercase">
           ROTATE DEVICE 90° TO ENGAGE DRIVER
