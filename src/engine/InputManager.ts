@@ -123,6 +123,8 @@ export class InputManager {
   private readonly prevGamepadButtons: boolean[] = new Array<boolean>(18).fill(false);
   private gamepadMoveX = 0;
   private gamepadMoveZ = 0;
+  private virtualMoveX = 0;
+  private virtualMoveZ = 0;
   private gamepadConnected = false;
   private gamepadName: string | null = null;
   private pointerLocked = false;
@@ -135,6 +137,7 @@ export class InputManager {
   private lookDeltaY = 0;
   private zoomDelta = 0;
   private activeTouchId: number | null = null;
+  private pinchStartDist = 0;
   private disposed = false;
 
   constructor(options: InputManagerOptions = {}) {
@@ -279,12 +282,51 @@ export class InputManager {
   }
 
   /**
-   * Writes normalized WASD + Gamepad Left-Stick movement input into `out` without allocating objects.
+   * Sets normalized virtual touch joystick movement vector (zero allocation).
+   * x: -1 (left) to +1 (right), z: -1 (backward) to +1 (forward).
+   */
+  public setVirtualMove(x: number, z: number): void {
+    const safeX = Number.isFinite(x) ? x : 0;
+    const safeZ = Number.isFinite(z) ? z : 0;
+    const lenSq = safeX * safeX + safeZ * safeZ;
+    if (lenSq > 1) {
+      const invLen = 1 / Math.sqrt(lenSq);
+      this.virtualMoveX = safeX * invLen;
+      this.virtualMoveZ = safeZ * invLen;
+    } else {
+      this.virtualMoveX = safeX;
+      this.virtualMoveZ = safeZ;
+    }
+  }
+
+  public clearVirtualInputs(): void {
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
+  }
+
+  /**
+   * Accumulates virtual touch camera drag delta (zero allocation).
+   */
+  public addVirtualLookDelta(dx: number, dy: number): void {
+    if (Number.isFinite(dx)) this.lookDeltaX += dx;
+    if (Number.isFinite(dy)) this.lookDeltaY += dy;
+  }
+
+  /**
+   * Buffers a combat action from an on-screen mobile touch button (respects 150ms input buffer).
+   */
+  public triggerVirtualAction(action: InputAction, timestampMs?: number): void {
+    this.onUserGesture?.();
+    this.bufferAction(action, timestampMs);
+  }
+
+  /**
+   * Writes normalized WASD + Gamepad Left-Stick + Virtual Touch Joystick movement input into `out` without allocating objects.
    * x: -1 (left) to +1 (right), z: -1 (backward) to +1 (forward).
    */
   public getMoveInput(out: MoveInput2D): MoveInput2D {
-    let x = this.gamepadMoveX;
-    let z = this.gamepadMoveZ;
+    let x = this.gamepadMoveX + this.virtualMoveX;
+    let z = this.gamepadMoveZ + this.virtualMoveZ;
 
     if (this.pressedKeys.has('KeyW') || this.pressedKeys.has('ArrowUp')) z += 1;
     if (this.pressedKeys.has('KeyS') || this.pressedKeys.has('ArrowDown')) z -= 1;
@@ -381,11 +423,14 @@ export class InputManager {
     this.prevGamepadButtons.fill(false);
     this.gamepadMoveX = 0;
     this.gamepadMoveZ = 0;
+    this.virtualMoveX = 0;
+    this.virtualMoveZ = 0;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.zoomDelta = 0;
     this.isDraggingOrbit = false;
     this.activeTouchId = null;
+    this.pinchStartDist = 0;
     this.onActiveKeysChange?.([]);
   }
 
@@ -431,6 +476,7 @@ export class InputManager {
       this.targetElement.addEventListener('touchstart', this.handleTouchStart, { passive: true });
       this.targetElement.addEventListener('touchmove', this.handleTouchMove, { passive: true });
       this.targetElement.addEventListener('touchend', this.handleTouchEnd);
+      this.targetElement.addEventListener('touchcancel', this.handleTouchEnd);
       this.targetElement.addEventListener('contextmenu', this.handleContextMenu);
     }
   }
@@ -455,6 +501,7 @@ export class InputManager {
       this.targetElement.removeEventListener('touchstart', this.handleTouchStart);
       this.targetElement.removeEventListener('touchmove', this.handleTouchMove);
       this.targetElement.removeEventListener('touchend', this.handleTouchEnd);
+      this.targetElement.removeEventListener('touchcancel', this.handleTouchEnd);
       this.targetElement.removeEventListener('contextmenu', this.handleContextMenu);
     }
   }
@@ -545,21 +592,48 @@ export class InputManager {
   };
 
   private readonly handleTouchStart = (event: TouchEvent): void => {
-    if (this.allowPointerLock || event.touches.length !== 1) return;
-    const t = event.touches[0]!;
-    this.activeTouchId = t.identifier;
-    this.isDraggingOrbit = true;
-    this.lastDragX = t.clientX;
-    this.lastDragY = t.clientY;
+    this.onUserGesture?.();
+
+    // 2-finger pinch-to-zoom on Hub 3D pedestal
+    if (!this.allowPointerLock && event.touches.length === 2) {
+      const a = event.touches[0]!;
+      const b = event.touches[1]!;
+      this.pinchStartDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      this.activeTouchId = null;
+      this.isDraggingOrbit = false;
+      return;
+    }
+
+    // 1-finger touch drag orbits Hub pedestal OR rotates Combat Arena camera on open canvas area
+    if (event.touches.length >= 1 && this.activeTouchId === null) {
+      const t = event.changedTouches[0] ?? event.touches[0]!;
+      this.activeTouchId = t.identifier;
+      this.isDraggingOrbit = true;
+      this.lastDragX = t.clientX;
+      this.lastDragY = t.clientY;
+    }
   };
 
   private readonly handleTouchMove = (event: TouchEvent): void => {
+    if (!this.allowPointerLock && event.touches.length === 2) {
+      const a = event.touches[0]!;
+      const b = event.touches[1]!;
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (this.pinchStartDist > 0) {
+        const deltaDist = this.pinchStartDist - dist;
+        this.zoomDelta += deltaDist * 3.0;
+      }
+      this.pinchStartDist = dist;
+      return;
+    }
+
     if (!this.isDraggingOrbit || this.activeTouchId === null) return;
+    const lookGain = this.allowPointerLock ? 1.5 : 1.0;
     for (let i = 0; i < event.touches.length; i++) {
       const t = event.touches[i]!;
       if (t.identifier === this.activeTouchId) {
-        this.lookDeltaX += t.clientX - this.lastDragX;
-        this.lookDeltaY += t.clientY - this.lastDragY;
+        this.lookDeltaX += (t.clientX - this.lastDragX) * lookGain;
+        this.lookDeltaY += (t.clientY - this.lastDragY) * lookGain;
         this.lastDragX = t.clientX;
         this.lastDragY = t.clientY;
         break;
@@ -567,9 +641,23 @@ export class InputManager {
     }
   };
 
-  private readonly handleTouchEnd = (): void => {
-    this.activeTouchId = null;
-    this.isDraggingOrbit = false;
+  private readonly handleTouchEnd = (event: TouchEvent): void => {
+    if (event.touches.length < 2) {
+      this.pinchStartDist = 0;
+    }
+    if (this.activeTouchId !== null) {
+      let stillActive = false;
+      for (let i = 0; i < event.touches.length; i++) {
+        if (event.touches[i]!.identifier === this.activeTouchId) {
+          stillActive = true;
+          break;
+        }
+      }
+      if (!stillActive) {
+        this.activeTouchId = null;
+        this.isDraggingOrbit = false;
+      }
+    }
   };
 
   private readonly handleMouseUp = (event: MouseEvent): void => {

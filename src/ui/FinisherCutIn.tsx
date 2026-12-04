@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { getElementConfig } from '../game/data/elements';
 import type { ElementId, RiderId } from '../game/types/schema';
+import { useViewportMode } from './useViewportMode';
 
 interface FinisherCutInProps {
   elementId: ElementId;
@@ -40,6 +41,7 @@ export function FinisherCutIn({
   riderId = 'nexus',
 }: FinisherCutInProps) {
   const [hasCustomArt, setHasCustomArt] = useState(true);
+  const { isMobileLandscape } = useViewportMode();
   const cfg = getElementConfig(elementId);
   const isPhantom = riderId === 'phantom';
   const primary = isPhantom ? '#06b6d4' : cfg.primaryColor;
@@ -398,10 +400,18 @@ export function FinisherCutIn({
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/55 to-transparent" />
 
           {/* Diagonal Tokusatsu Callout Typography Block (offset safely inside viewport past -8% skew bleed) */}
-          <div className="animate-cutin-title relative z-10 flex h-full flex-col justify-center pl-[12%] pr-12 md:pl-[13%] md:pr-20">
-            <div className="flex items-center gap-3">
+          <div
+            className={`animate-cutin-title relative z-10 flex h-full flex-col justify-center ${
+              isMobileLandscape ? 'pr-6 pl-[10%]' : 'pr-12 pl-[12%] md:pr-20 md:pl-[13%]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className="game-skew-cta px-4 py-1 font-game-display text-[11px] font-black tracking-[0.28em] text-slate-950 uppercase"
+                className={`game-skew-cta font-game-display font-black text-slate-950 uppercase ${
+                  isMobileLandscape
+                    ? 'px-2.5 py-0.5 text-[9px] tracking-[0.2em]'
+                    : 'px-4 py-1 text-[11px] tracking-[0.28em]'
+                }`}
                 style={{
                   background: fromUltimate
                     ? 'linear-gradient(90deg, #fef08a, #f59e0b, #fef08a)'
@@ -415,7 +425,11 @@ export function FinisherCutIn({
                     ? 'GRAND SOVEREIGN DRIVE // FINAL FORM'
                     : 'MAXIMUM OVERDRIVE'}
               </span>
-              <span className="font-game-ui text-xs font-bold tracking-[0.24em] text-slate-200 uppercase">
+              <span
+                className={`font-game-ui font-bold text-slate-200 uppercase ${
+                  isMobileLandscape ? 'text-[9.5px] tracking-[0.16em]' : 'text-xs tracking-[0.24em]'
+                }`}
+              >
                 {isPhantom
                   ? 'UNIT-02 PHANTOM // CYBER ECLIPSE'
                   : fromUltimate
@@ -425,7 +439,9 @@ export function FinisherCutIn({
             </div>
 
             <h1
-              className="mt-3 max-w-3xl font-game-display text-5xl leading-none font-black tracking-wider uppercase italic md:text-7xl"
+              className={`max-w-3xl font-game-display leading-none font-black tracking-wider uppercase italic ${
+                isMobileLandscape ? 'mt-1.5 text-3xl' : 'mt-3 text-5xl md:text-7xl'
+              }`}
               style={
                 fromUltimate
                   ? {
@@ -441,9 +457,9 @@ export function FinisherCutIn({
               {displayTitle}
             </h1>
 
-            <div className="mt-4 flex items-center gap-3">
+            <div className={`flex items-center gap-3 ${isMobileLandscape ? 'mt-2' : 'mt-4'}`}>
               <div
-                className="h-1.5 w-48 rounded-full"
+                className={`rounded-full ${isMobileLandscape ? 'h-1 w-24' : 'h-1.5 w-48'}`}
                 style={{
                   background: fromUltimate
                     ? `linear-gradient(90deg, #ffffff, #fde047, ${emissive}, transparent)`
@@ -451,7 +467,9 @@ export function FinisherCutIn({
                 }}
               />
               <span
-                className="font-game-display text-xs font-bold tracking-[0.34em] uppercase"
+                className={`font-game-display font-bold uppercase ${
+                  isMobileLandscape ? 'text-[9px] tracking-[0.22em]' : 'text-xs tracking-[0.34em]'
+                }`}
                 style={{ color: borderAccent }}
               >
                 {isPhantom
@@ -500,9 +518,15 @@ export function FinisherCutIn({
       />
 
       {/* Cinema Letterbox Top & Bottom Bars Across All 3 Beats */}
-      <div className="animate-cutin-letterbox fixed inset-x-0 top-0 flex h-16 origin-top items-center justify-between border-b border-white/15 bg-slate-950/95 px-8">
+      <div
+        className={`animate-cutin-letterbox fixed inset-x-0 top-0 flex origin-top items-center justify-between border-b border-white/15 bg-slate-950/95 ${
+          isMobileLandscape ? 'safe-px h-9' : 'h-16 px-8'
+        }`}
+      >
         <span
-          className="font-game-display text-[11px] font-black tracking-[0.34em] uppercase"
+          className={`font-game-display font-black uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.22em]' : 'text-[11px] tracking-[0.34em]'
+          }`}
           style={{ color: emissive }}
         >
           ★{' '}
@@ -513,23 +537,37 @@ export function FinisherCutIn({
               : 'ULTIMATE RIDER FINISHER'}{' '}
           ★
         </span>
-        <span className="font-game-ui text-[11px] font-bold tracking-[0.26em] text-slate-400 uppercase">
+        <span
+          className={`font-game-ui truncate pl-3 font-bold text-slate-400 uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.16em]' : 'text-[11px] tracking-[0.26em]'
+          }`}
+        >
           {isPhantom
             ? 'UNIT-02 PHANTOM // KUROKAGE CYBER KATANA'
             : `K-DRIVER // ${cfg.weapon.name}`}
         </span>
       </div>
 
-      <div className="animate-cutin-letterbox fixed inset-x-0 bottom-0 flex h-16 origin-bottom items-center justify-between border-t border-white/15 bg-slate-950/95 px-8">
-        <span className="font-game-ui text-[11px] font-bold tracking-[0.26em] text-slate-300 uppercase">
+      <div
+        className={`animate-cutin-letterbox fixed inset-x-0 bottom-0 flex origin-bottom items-center justify-between border-t border-white/15 bg-slate-950/95 ${
+          isMobileLandscape ? 'safe-px h-9' : 'h-16 px-8'
+        }`}
+      >
+        <span
+          className={`font-game-ui truncate pr-3 font-bold text-slate-300 uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.16em]' : 'text-[11px] tracking-[0.26em]'
+          }`}
+        >
           CONTRACT BEAST:{' '}
           <strong style={{ color: emissive }}>
             {isPhantom ? 'Kitsune-02 Cyber Fox' : cfg.pet.name}
           </strong>
         </span>
-        <div className="animate-cutin-climax-caption flex items-center gap-3">
+        <div className="animate-cutin-climax-caption flex shrink-0 items-center gap-3">
           <span
-            className="font-game-display text-lg font-black tracking-[0.18em] uppercase italic"
+            className={`font-game-display font-black tracking-[0.18em] uppercase italic ${
+              isMobileLandscape ? 'text-xs' : 'text-lg'
+            }`}
             style={{ color: emissive, textShadow: `0 0 18px ${emissive}` }}
           >
             ⚡ {finisherTitle}!

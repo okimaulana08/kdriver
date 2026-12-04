@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import type { HubCameraPreset } from './engine/CameraRig';
 import { GameApp } from './engine/GameApp';
-import type { DifficultyId, ElementId, RiderId, StageId } from './game/types/schema';
+import type { DifficultyId, ElementId, InputAction, RiderId, StageId } from './game/types/schema';
 import { useGameStore } from './store/useGameStore';
 import { CombatHUD } from './ui/CombatHUD';
 import { DamageNumbers } from './ui/DamageNumbers';
 import { DebugOverlay } from './ui/DebugOverlay';
+import { LandscapeGuard } from './ui/LandscapeGuard';
 import { LoadoutHub } from './ui/LoadoutHub';
 import { CyberCounterPreloader } from './ui/motion/CyberCounterPreloader';
 import { ResultModal } from './ui/ResultModal';
 import { StageOutcomeCutIn } from './ui/StageOutcomeCutIn';
+import { useViewportMode } from './ui/useViewportMode';
 
 export function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -21,6 +23,7 @@ export function App() {
   const loadProgress = useGameStore((s) => s.loadProgress);
   const loadLabel = useGameStore((s) => s.loadLabel);
   const screenMode = useGameStore((s) => s.screenMode);
+  const { isPortraitMobile } = useViewportMode();
 
   useEffect(() => {
     const container = mountRef.current;
@@ -80,12 +83,24 @@ export function App() {
     appRef.current?.setHubCameraPreset(preset);
   }, []);
 
+  const handleTouchMove = useCallback((x: number, z: number) => {
+    appRef.current?.setTouchMove(x, z);
+  }, []);
+
+  const handleTouchAction = useCallback((action: InputAction) => {
+    appRef.current?.triggerTouchAction(action);
+  }, []);
+
+  const handleToggleAudioMute = useCallback(() => {
+    appRef.current?.toggleAudioMute();
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
+      <main className="relative h-[100dvh] w-[100dvw] touch-none overflow-hidden bg-slate-950">
         <div
           ref={mountRef}
-          className={`h-full w-full ${
+          className={`h-full w-full touch-none ${
             screenMode === 'ARENA'
               ? 'cursor-crosshair'
               : screenMode === 'HUB'
@@ -120,7 +135,11 @@ export function App() {
               transition={{ duration: 0.22 }}
             >
               <DamageNumbers />
-              <CombatHUD />
+              <CombatHUD
+                onTouchMove={handleTouchMove}
+                onTouchAction={handleTouchAction}
+                onToggleAudioMute={handleToggleAudioMute}
+              />
               <StageOutcomeCutIn />
             </motion.div>
           )}
@@ -135,6 +154,7 @@ export function App() {
         </AnimatePresence>
 
         <DebugOverlay />
+        <LandscapeGuard visible={isPortraitMobile} />
 
         <AnimatePresence>
           {engineStatus === 'initializing' && (

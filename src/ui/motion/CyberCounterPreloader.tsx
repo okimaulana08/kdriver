@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { useViewportMode } from '../useViewportMode';
 
 interface CyberCounterPreloaderProps {
   progress: number;
@@ -18,6 +19,7 @@ const BOOT_MODULES = [
  * subtle dual-Rider visor backdrop flash, rotating cyber hex reticle, and diagonal split-curtain exit reveal.
  */
 export function CyberCounterPreloader({ progress, label }: CyberCounterPreloaderProps) {
+  const { isMobileLandscape } = useViewportMode();
   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
   const showPhantomFlash = clamped >= 52 && clamped < 84;
   const backdropUrl = showPhantomFlash
@@ -96,7 +98,9 @@ export function CyberCounterPreloader({ progress, label }: CyberCounterPreloader
       <motion.div
         exit={{ scale: 0.94, opacity: 0 }}
         transition={{ duration: 0.26 }}
-        className="relative z-10 flex h-full w-full flex-col justify-between p-8 sm:p-12"
+        className={`relative z-10 flex h-full w-full flex-col justify-between ${
+          isMobileLandscape ? 'safe-inset-hud py-3' : 'p-8 sm:p-12'
+        }`}
       >
         {/* Top System Header */}
         <div className="flex items-center justify-between font-game-ui text-[10px] font-bold tracking-[0.28em] text-slate-400 uppercase">
@@ -108,9 +112,17 @@ export function CyberCounterPreloader({ progress, label }: CyberCounterPreloader
         </div>
 
         {/* Center AI Cyber Radar Scanner + Oversized Counter */}
-        <div className="flex flex-col items-center justify-center gap-6 md:flex-row md:gap-12">
+        <div
+          className={`flex items-center justify-center ${
+            isMobileLandscape ? 'flex-row gap-6' : 'flex-col gap-6 md:flex-row md:gap-12'
+          }`}
+        >
           {/* Rotating AI Cyber Hex Radar */}
-          <div className="relative flex h-36 w-36 items-center justify-center">
+          <div
+            className={`relative flex items-center justify-center ${
+              isMobileLandscape ? 'h-24 w-24' : 'h-36 w-36'
+            }`}
+          >
             <motion.svg
               animate={{ rotate: 360 }}
               transition={{ repeat: Infinity, duration: 5.5, ease: 'linear' }}
@@ -156,37 +168,57 @@ export function CyberCounterPreloader({ progress, label }: CyberCounterPreloader
             </motion.svg>
 
             <div
-              className="game-hex flex h-16 w-18 items-center justify-center shadow-2xl"
+              className={`game-hex flex items-center justify-center shadow-2xl ${
+                isMobileLandscape ? 'h-12 w-13' : 'h-16 w-18'
+              }`}
               style={{
                 background: `linear-gradient(135deg, ${accent}, #0f172a)`,
                 boxShadow: `0 0 34px ${accent}88`,
               }}
             >
-              <span className="font-game-display text-2xl font-black text-white italic">K</span>
+              <span
+                className={`font-game-display font-black text-white italic ${
+                  isMobileLandscape ? 'text-lg' : 'text-2xl'
+                }`}
+              >
+                K
+              </span>
             </div>
           </div>
 
           {/* Oversized Tabular Counter + Subsystem Matrix */}
-          <div className="text-center md:text-left">
+          <div className={isMobileLandscape ? 'text-left' : 'text-center md:text-left'}>
             <p className="font-game-display text-[10px] font-black tracking-[0.34em] text-cyan-300 uppercase">
               INITIALIZING DRIVER CORE
             </p>
-            <div className="mt-1 flex items-baseline justify-center gap-1.5 md:justify-start">
+            <div
+              className={`mt-1 flex items-baseline gap-1.5 ${
+                isMobileLandscape ? 'justify-start' : 'justify-center md:justify-start'
+              }`}
+            >
               <span
-                className="font-game-display text-7xl leading-none font-black tracking-tight text-white tabular-nums italic sm:text-8xl"
+                className={`font-game-display leading-none font-black tracking-tight text-white tabular-nums italic ${
+                  isMobileLandscape ? 'text-5xl' : 'text-7xl sm:text-8xl'
+                }`}
                 style={{ textShadow: `0 0 34px ${accent}99` }}
               >
                 {String(clamped).padStart(2, '0')}
               </span>
               <span
-                className="font-game-display text-2xl font-black italic"
+                className={`font-game-display font-black italic ${
+                  isMobileLandscape ? 'text-lg' : 'text-2xl'
+                }`}
                 style={{ color: accent }}
               >
                 %
               </span>
             </div>
 
-            <div className="mt-4 flex flex-wrap justify-center gap-1.5 md:justify-start">
+            <div
+              className={`flex flex-wrap gap-1.5 ${
+                isMobileLandscape ? 'mt-2 justify-start' : 'mt-4 justify-center md:justify-start'
+              }`}
+            >
               {BOOT_MODULES.map((mod) => {
                 const online = clamped >= mod.threshold;
                 return (

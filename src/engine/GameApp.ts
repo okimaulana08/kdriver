@@ -51,6 +51,7 @@ import type {
   ElementId,
   FloatingTextKind,
   HurtboxTarget,
+  InputAction,
   RiderId,
   StageId,
   Vec3Snapshot,
@@ -279,6 +280,8 @@ export class GameApp {
     useGameStore.getState().setEngineStatus('initializing');
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
   }
 
   public async init(): Promise<void> {
@@ -444,6 +447,25 @@ export class GameApp {
     this.hubArmoryStage.triggerPulse();
   }
 
+  public setTouchMove(x: number, z: number): void {
+    this.input.setVirtualMove(x, z);
+  }
+
+  public addTouchLook(dx: number, dy: number): void {
+    this.input.addVirtualLookDelta(dx, dy);
+  }
+
+  public triggerTouchAction(action: InputAction): void {
+    this.input.triggerVirtualAction(action);
+  }
+
+  public toggleAudioMute(): void {
+    this.audio.unlock();
+    const nextMuted = !this.audio.isMuted;
+    this.audio.setMuted(nextMuted);
+    useGameStore.getState().setAudioMuted(nextMuted);
+  }
+
   private syncHubPedestalTheme(triggerSurge: boolean): void {
     const store = useGameStore.getState();
     const riderCfg = getRiderConfig(store.selectedRiderId);
@@ -464,6 +486,7 @@ export class GameApp {
     this.stageManager.setStage(stage);
     this.stageManager.setDifficulty(difficulty);
     this.audio.unlock();
+    this.input.clearVirtualInputs();
     this.input.setAllowPointerLock(true);
     this.disposeAllEnemies();
     this.gemShardPool.clearAll();
@@ -528,6 +551,7 @@ export class GameApp {
 
   public returnToHub(): void {
     if (!this.player || !this.petEntity) return;
+    this.input.clearVirtualInputs();
     this.input.setAllowPointerLock(false);
     this.input.releasePointerLock();
     this.outcomeSequenceActive = false;
@@ -573,6 +597,8 @@ export class GameApp {
     this.disposed = true;
 
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
 
     this.loop.dispose();
     this.input.dispose();
@@ -2699,6 +2725,7 @@ export class GameApp {
     this.outcomeSequenceVictory = victory;
     this.outcomeSequenceElapsed = 0;
 
+    this.input.clearVirtualInputs();
     this.input.setAllowPointerLock(false);
     this.input.releasePointerLock();
     this.loop.setTimeScale(0.32, STAGE_OUTCOME_CUTIN_DURATION_SEC + 0.15);
@@ -2732,6 +2759,7 @@ export class GameApp {
   private finishStage(victory: boolean): void {
     this.outcomeSequenceActive = false;
     this.outcomeSequenceElapsed = 0;
+    this.input.clearVirtualInputs();
     this.input.setAllowPointerLock(false);
     this.input.releasePointerLock();
     this.loop.resetTimeScale();

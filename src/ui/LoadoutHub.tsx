@@ -33,6 +33,7 @@ import { HoloGlitchFlash, ShimmerText } from './motion/HoloEffects';
 import { MagneticGlowButton } from './motion/MagneticGlowButton';
 import { SpillwayCardDeck, type SpillwayDeckItem } from './motion/SpillwayCardDeck';
 import { SpotlightBeamPanel } from './motion/SpotlightBeamPanel';
+import { requestLandscapeFullscreen, useViewportMode } from './useViewportMode';
 
 interface LoadoutHubProps {
   onPreviewElement: (id: ElementId) => void;
@@ -196,7 +197,9 @@ export function LoadoutHub({
   const [editingSlot, setEditingSlot] = useState<0 | 1 | 2>(0);
   const [camPreset, setCamPreset] = useState<HubCameraPreset>('full');
   const [phantomCardId, setPhantomCardId] = useState<PhantomCardKey>('katana');
+  const [mobileLeftTab, setMobileLeftTab] = useState<'belt' | 'deck'>('belt');
   const [glitchSeq, setGlitchSeq] = useState(0);
+  const { isMobileLandscape } = useViewportMode();
 
   const elementDeckItems = useMemo<ElementDeckCard[]>(
     () =>
@@ -339,6 +342,757 @@ export function LoadoutHub({
       onResetView();
     }
   };
+
+  if (isMobileLandscape) {
+    const activeUnlocked = isElementUnlocked(saveRecord, activeElement);
+    const activeEquippedIdx = loadoutOrder.indexOf(activeElement);
+    const activeIsEquipped = activeEquippedIdx >= 0;
+    const activeUpgradeCost = getGemUpgradeCost(previewLevel);
+    const canUpgradeActive =
+      activeUnlocked && previewLevel < MAX_GEM_LEVEL && saveRecord.gemShards >= activeUpgradeCost;
+    const canUnlockActive =
+      !activeUnlocked && saveRecord.gemShards >= GEM_SHARD_UNLOCK_COST;
+
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+        className="font-game-ui pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-hidden select-none"
+      >
+        {/* Edge Framing Vignette keeping Center 3D Rider crisp */}
+        <div
+          className="pointer-events-none fixed inset-0 -z-10 transition-all duration-500"
+          style={{
+            background: `linear-gradient(90deg, rgba(2,6,23,0.78) 0%, rgba(2,6,23,0.12) 32%, rgba(2,6,23,0.0) 56%, rgba(2,6,23,0.52) 100%), radial-gradient(ellipse at 50% 95%, ${accentColor}26 0%, transparent 55%)`,
+          }}
+        />
+
+        {/* COMPACT MOBILE LANDSCAPE TOP COMMAND RIBBON */}
+        <header className="safe-px pointer-events-auto relative flex shrink-0 items-center justify-between gap-2 border-b border-white/12 bg-slate-950/90 py-1 backdrop-blur-md">
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+            style={{
+              background: `linear-gradient(90deg, ${accentColor} 0%, ${glowColor} 45%, transparent 100%)`,
+            }}
+          />
+
+          {/* Compact Brand Crest */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              className="game-hex flex h-6 w-7 items-center justify-center shadow"
+              style={{
+                background: `linear-gradient(135deg, ${accentColor}, #0f172a)`,
+                boxShadow: `0 0 12px ${accentColor}77`,
+              }}
+            >
+              {isPhantomLocked ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 2 5 6.5 8 12l-3 5.5L12 22l7-4.5-3-5.5 3-5.5L12 2Z"
+                    fill="#67e8f9"
+                    stroke="#ffffff"
+                    strokeWidth="1.4"
+                  />
+                </svg>
+              ) : (
+                <ElementEmblem id={activeElement} color="#ffffff" size={13} />
+              )}
+            </div>
+            <span className="font-game-display text-xs font-black tracking-wider text-white italic">
+              K-DRIVER
+            </span>
+          </div>
+
+          {/* Horizontal Touch-Scrollable Sector Selector */}
+          <div className="game-scroll-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1">
+            {STAGE_LIST.map((stage, idx) => {
+              const isSelected = stage.id === selectedStageId;
+              const isCleared = saveRecord.clearedStageIds.includes(stage.id);
+              const modeBestRank =
+                saveRecord.stageDifficultyBestRanks[
+                  makeStageDifficultyKey(stage.id, selectedDifficulty)
+                ] ?? null;
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => onSelectStage(stage.id)}
+                  className={`game-chamfer-sm relative shrink-0 cursor-pointer px-2 py-1 text-left transition-colors ${
+                    isSelected
+                      ? 'text-white'
+                      : 'bg-slate-900/75 text-slate-400 active:bg-slate-800'
+                  }`}
+                  style={
+                    isSelected
+                      ? {
+                          background: `linear-gradient(180deg, ${stage.accentColor}38 0%, rgba(15,23,42,0.96) 100%)`,
+                          borderBottom: `2px solid ${stage.accentColor}`,
+                        }
+                      : undefined
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-[7.5px] font-black tracking-wider uppercase">
+                    <span style={{ color: stage.accentColor }}>
+                      {stage.isBossRush ? '★ BOSS' : `S0${idx + 1}`}
+                    </span>
+                    <span className="text-slate-300">
+                      {modeBestRank ?? (isCleared ? 'CLR' : `L${stage.recommendedLevel}+`)}
+                    </span>
+                  </div>
+                  <p className="font-game-display whitespace-nowrap text-[8.5px] font-bold tracking-wide uppercase">
+                    {stage.name}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Shards Counter + Fullscreen Trigger */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              className="game-chamfer-sm flex items-center gap-1 bg-amber-500/18 px-2 py-1"
+              style={{ border: '1px solid rgba(251, 191, 36, 0.5)' }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="#fbbf24" aria-hidden="true">
+                <polygon points="12,2 20,12 12,22 4,12" />
+              </svg>
+              <span className="font-game-display text-[11px] font-black text-amber-300">
+                {saveRecord.gemShards}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void requestLandscapeFullscreen();
+              }}
+              aria-label="Fullscreen Landscape"
+              title="Fullscreen Landscape"
+              className="game-chamfer-sm flex h-7 w-7 cursor-pointer items-center justify-center bg-slate-900/90 text-[11px] font-black text-cyan-300 ring-1 ring-cyan-400/35 active:scale-95"
+            >
+              ⛶
+            </button>
+          </div>
+        </header>
+
+        {/* COMPACT 3-COLUMN ARMORY WORKSPACE (3D RIDER ALWAYS VISIBLE IN CENTER!) */}
+        <div className="safe-px flex min-h-0 flex-1 items-stretch justify-between gap-2 py-1.5">
+          {/* LEFT RAIL: COMPACT BELT + RIDE-DECK (SCROLLABLE INSIDE) */}
+          <aside className="pointer-events-auto flex min-h-0 w-[clamp(202px,30.5vw,264px)] shrink-0 flex-col gap-1">
+            {isPhantomLocked ? (
+              <div className="game-scroll-touch flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+                <div className="flex shrink-0 items-center justify-between px-0.5">
+                  <span className="font-game-display text-[9px] font-black tracking-[0.16em] text-cyan-200 uppercase">
+                    PHANTOM DECK • L{phantomLevel}
+                  </span>
+                  {phantomLevel < MAX_GEM_LEVEL ? (
+                    <button
+                      type="button"
+                      disabled={!canUpgradePhantom}
+                      onClick={handleUpgradePhantom}
+                      className="game-chamfer-sm cursor-pointer bg-amber-500/25 px-2 py-0.5 font-game-display text-[8.5px] font-black text-amber-200 ring-1 ring-amber-400/60 disabled:opacity-35"
+                    >
+                      UPG +{phantomUpgradeCost}◆
+                    </button>
+                  ) : (
+                    <span className="text-[8.5px] font-black text-emerald-300">MAX LV.5</span>
+                  )}
+                </div>
+
+                <SpillwayCardDeck
+                  items={PHANTOM_DECK_CARDS}
+                  activeId={phantomCardId}
+                  onActiveChange={(card) => setPhantomCardId(card.cardKey)}
+                  cardHeight={152}
+                  peekLayers={2}
+                  peekGap={8}
+                  peekShrink={0.05}
+                  ariaLabel="UNIT-02 PHANTOM Signature Kit Card Stack"
+                  renderCard={(card) => (
+                    <div
+                      className="game-panel-bezel relative flex h-full w-full flex-col justify-between p-2.5"
+                      style={{
+                        borderLeft: `3px solid ${card.accentColor}`,
+                        boxShadow: `inset 0 0 0 1px ${card.accentColor}66`,
+                      }}
+                    >
+                      <div>
+                        <span
+                          className="font-game-display text-[8px] font-black tracking-[0.18em] uppercase"
+                          style={{ color: card.glowColor }}
+                        >
+                          {card.cardKey === 'katana'
+                            ? '01/03 • SIGNATURE KATANA'
+                            : card.cardKey === 'fox'
+                              ? '02/03 • CONTRACT BEAST [E]'
+                              : '03/03 • 2-FORM MATRIX'}
+                        </span>
+                        <h3 className="font-game-display mt-1 text-xs font-black text-white uppercase italic">
+                          {card.cardKey === 'katana'
+                            ? displayWeaponName
+                            : card.cardKey === 'fox'
+                              ? displayPetName
+                              : 'BASIC → UPGRADED [F]'}
+                        </h3>
+                        <p className="mt-1 text-[9.5px] leading-snug text-slate-300">
+                          {card.cardKey === 'katana'
+                            ? `3.15m plasma odachi • MARK + 22% CRIT • ATK +${previewMultPct}%.`
+                            : card.cardKey === 'fox'
+                              ? `${displayPetPassive} • 2.15× burst + 18s plasma bolts.`
+                              : `Upgraded (+40% DMG, 38s) • [R] PHANTOM OMNISLASH.`}
+                        </p>
+                      </div>
+                      <span className="text-[8px] font-bold tracking-wider text-slate-400 uppercase">
+                        ⇄ SWIPE / TAP CARD
+                      </span>
+                    </div>
+                  )}
+                />
+
+                <div className="grid shrink-0 grid-cols-3 gap-1">
+                  {PHANTOM_DECK_CARDS.map((card) => {
+                    const active = phantomCardId === card.cardKey;
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => setPhantomCardId(card.cardKey)}
+                        className={`game-chamfer-sm cursor-pointer py-1 font-game-display text-[8px] font-black uppercase ${
+                          active
+                            ? 'bg-cyan-300 text-slate-950'
+                            : 'bg-slate-950/85 text-slate-400 ring-1 ring-white/10'
+                        }`}
+                      >
+                        {card.cardKey}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Compact Mode Tabs for Left Rail: BELT DECK vs 3D RIDE-CARDS */}
+                <div className="grid shrink-0 grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobileLeftTab('belt')}
+                    className={`game-chamfer-sm cursor-pointer py-1 font-game-display text-[8.5px] font-black tracking-wider uppercase ${
+                      mobileLeftTab === 'belt'
+                        ? 'bg-cyan-400/25 text-cyan-200 ring-1 ring-cyan-400/60'
+                        : 'bg-slate-950/80 text-slate-400 ring-1 ring-white/10'
+                    }`}
+                  >
+                    BELT DECK [{editingSlot + 1}]
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileLeftTab('deck')}
+                    className={`game-chamfer-sm cursor-pointer py-1 font-game-display text-[8.5px] font-black tracking-wider uppercase ${
+                      mobileLeftTab === 'deck'
+                        ? 'bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/60'
+                        : 'bg-slate-950/80 text-slate-400 ring-1 ring-white/10'
+                    }`}
+                  >
+                    RIDE-CARDS
+                  </button>
+                </div>
+
+                {mobileLeftTab === 'belt' ? (
+                  <div className="game-scroll-touch flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+                    {/* 3 Compact Belt Slots */}
+                    <div className="flex flex-col gap-1">
+                      {loadoutOrder.map((elemId, idx) => {
+                        const cfg = getElementConfig(elemId);
+                        const level = getGemLevel(saveRecord, elemId);
+                        const isEditing = editingSlot === idx;
+                        const darkBadgeText =
+                          elemId === 'volt' || elemId === 'lux' || elemId === 'solar';
+                        return (
+                          <div
+                            key={`${elemId}-${idx}`}
+                            onClick={() => {
+                              setEditingSlot(idx as 0 | 1 | 2);
+                              onPreviewElement(elemId);
+                            }}
+                            className="game-chamfer-sm game-panel-bezel flex cursor-pointer items-center justify-between gap-1.5 px-2 py-1"
+                            style={{
+                              borderLeft: `3px solid ${cfg.primaryColor}`,
+                              boxShadow: isEditing
+                                ? `inset 0 0 0 1px ${cfg.primaryColor}cc`
+                                : 'inset 0 0 0 1px rgba(148,163,184,0.16)',
+                            }}
+                          >
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className="flex h-5 w-5 shrink-0 items-center justify-center font-game-display text-[10px] font-black"
+                                style={{
+                                  backgroundColor: cfg.primaryColor,
+                                  color: darkBadgeText ? '#0f172a' : '#ffffff',
+                                }}
+                              >
+                                {idx + 1}
+                              </span>
+                              <ElementEmblem id={elemId} color={cfg.primaryColor} size={14} />
+                              <div className="min-w-0 leading-tight">
+                                <p className="font-game-display truncate text-[9.5px] font-bold text-white uppercase">
+                                  {elemId} <span className="text-amber-300">L{level}</span>
+                                </p>
+                                <p className="truncate text-[8.5px] text-slate-300/85">
+                                  {cfg.weapon.name}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveSlot(idx, -1);
+                                }}
+                                className="bg-slate-900 px-1 py-0.5 text-[8px] text-slate-300 disabled:opacity-25"
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === 2}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveSlot(idx, 1);
+                                }}
+                                className="bg-slate-900 px-1 py-0.5 text-[8px] text-slate-300 disabled:opacity-25"
+                              >
+                                ▼
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* 10-Element 5x2 Quick Grid */}
+                    <div className="grid grid-cols-5 gap-1">
+                      {ALL_ELEMENT_IDS.map((elemId) => {
+                        const cfg = getElementConfig(elemId);
+                        const unlocked = isElementUnlocked(saveRecord, elemId);
+                        const isPreviewing = activeElement === elemId;
+                        const equippedIdx = loadoutOrder.indexOf(elemId);
+                        const isEquipped = equippedIdx >= 0;
+                        return (
+                          <button
+                            key={elemId}
+                            type="button"
+                            onClick={() => onPreviewElement(elemId)}
+                            className={`game-chamfer-sm relative flex flex-col items-center justify-center py-1 text-[7.5px] font-black uppercase ${
+                              isPreviewing
+                                ? 'bg-slate-900 text-white'
+                                : unlocked
+                                  ? 'bg-slate-950/85 text-slate-400'
+                                  : 'bg-slate-950/60 text-slate-600 opacity-55'
+                            }`}
+                            style={{
+                              boxShadow: isPreviewing
+                                ? `inset 0 0 0 1.5px ${cfg.emissiveColor}`
+                                : isEquipped
+                                  ? `inset 0 -2px 0 0 ${cfg.primaryColor}`
+                                  : 'inset 0 0 0 1px rgba(148,163,184,0.14)',
+                            }}
+                          >
+                            <ElementEmblem
+                              id={elemId}
+                              color={unlocked ? cfg.primaryColor : '#64748b'}
+                              size={12}
+                            />
+                            <span className="mt-0.5 truncate">{elemId}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Selected Core 1-Tap Equip / Upgrade / Unlock Action Bar */}
+                    <div className="game-chamfer-sm game-panel-bezel flex items-center gap-1 p-1.5 ring-1 ring-white/12">
+                      {activeUnlocked ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => equipElementToSlot(activeElement)}
+                            className="game-chamfer-sm flex-1 cursor-pointer py-1 font-game-display text-[8.5px] font-black tracking-wider uppercase"
+                            style={{
+                              backgroundColor: activeIsEquipped
+                                ? 'rgba(15,23,42,0.9)'
+                                : previewConfig.primaryColor,
+                              color: activeIsEquipped ? previewConfig.emissiveColor : '#ffffff',
+                              border: `1px solid ${previewConfig.emissiveColor}88`,
+                            }}
+                          >
+                            {activeIsEquipped
+                              ? `SLOT [${activeEquippedIdx + 1}] ARMED`
+                              : `EQUIP → S[${editingSlot + 1}]`}
+                          </button>
+                          {previewLevel < MAX_GEM_LEVEL ? (
+                            <button
+                              type="button"
+                              disabled={!canUpgradeActive}
+                              onClick={() => handleUpgrade(activeElement)}
+                              className="game-chamfer-sm shrink-0 cursor-pointer bg-amber-500/25 px-2 py-1 font-game-display text-[8.5px] font-black text-amber-200 ring-1 ring-amber-400/55 disabled:opacity-35"
+                            >
+                              +{activeUpgradeCost}◆
+                            </button>
+                          ) : (
+                            <span className="px-1.5 font-game-display text-[8px] font-black text-emerald-300">
+                              MAX
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canUnlockActive}
+                          onClick={() => handleShardUnlock(activeElement)}
+                          className="game-chamfer-sm w-full cursor-pointer bg-violet-500/30 py-1 font-game-display text-[8.5px] font-black tracking-wider text-violet-200 ring-1 ring-violet-400/55 disabled:opacity-40"
+                        >
+                          UNLOCK {activeElement.toUpperCase()} ({GEM_SHARD_UNLOCK_COST}◆)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="game-scroll-touch flex min-h-0 flex-1 flex-col justify-between gap-1 overflow-y-auto pr-0.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="font-game-display text-[8.5px] font-black text-amber-200 uppercase">
+                        SWIPE RIDE-DECK
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => cycleElementDeck(-1)}
+                          className="bg-slate-900 px-1.5 py-0.5 text-[8px] text-slate-200 ring-1 ring-white/15"
+                        >
+                          ◀
+                        </button>
+                        <span className="font-mono text-[8.5px] text-slate-300">
+                          {String(ALL_ELEMENT_IDS.indexOf(activeElement) + 1).padStart(2, '0')}/10
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => cycleElementDeck(1)}
+                          className="bg-slate-900 px-1.5 py-0.5 text-[8px] text-slate-200 ring-1 ring-white/15"
+                        >
+                          ▶
+                        </button>
+                      </div>
+                    </div>
+
+                    <SpillwayCardDeck
+                      items={elementDeckItems}
+                      activeId={activeElement}
+                      onActiveChange={(card) => onPreviewElement(card.elemId)}
+                      cardHeight={132}
+                      peekLayers={2}
+                      peekGap={8}
+                      peekShrink={0.05}
+                      ariaLabel="Elemental Cores Spillway Ride-Card Deck"
+                      renderCard={(card) => {
+                        const cfg = getElementConfig(card.elemId);
+                        const unlocked = isElementUnlocked(saveRecord, card.elemId);
+                        const level = getGemLevel(saveRecord, card.elemId);
+                        const equippedIdx = loadoutOrder.indexOf(card.elemId);
+                        const isEquipped = equippedIdx >= 0;
+                        const upgradeCost = getGemUpgradeCost(level);
+                        const canUpgrade =
+                          unlocked && level < MAX_GEM_LEVEL && saveRecord.gemShards >= upgradeCost;
+                        const canUnlock =
+                          !unlocked && saveRecord.gemShards >= GEM_SHARD_UNLOCK_COST;
+                        return (
+                          <div
+                            className="relative flex h-full w-full flex-col justify-between p-2.5"
+                            style={{
+                              borderLeft: `3px solid ${unlocked ? cfg.primaryColor : '#475569'}`,
+                              boxShadow: `inset 0 0 0 1px ${cfg.primaryColor}88`,
+                              background: `linear-gradient(135deg, ${cfg.primaryColor}38 0%, rgba(8,14,28,0.96) 52%, #040914 100%)`,
+                            }}
+                          >
+                            <div className="flex items-center justify-between text-[8px] font-black uppercase">
+                              <span style={{ color: cfg.emissiveColor }}>
+                                #{String(card.indexNum).padStart(2, '0')} {cfg.name}
+                              </span>
+                              <span className="text-amber-300">LV.{level}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div
+                                className="game-hex flex h-8 w-9 shrink-0 items-center justify-center"
+                                style={{ background: `linear-gradient(135deg, ${cfg.primaryColor}, #0f172a)` }}
+                              >
+                                <ElementEmblem id={card.elemId} color="#ffffff" size={16} />
+                              </div>
+                              <div className="min-w-0 leading-tight">
+                                <p className="truncate text-[10px] font-bold text-white">
+                                  {cfg.weapon.name}
+                                </p>
+                                <p className="truncate text-[8.5px] text-cyan-300">{cfg.pet.name}</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 border-t border-white/10 pt-1.5">
+                              {unlocked ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-no-drag="true"
+                                    onClick={() => equipElementToSlot(card.elemId)}
+                                    className="game-chamfer-sm flex-1 cursor-pointer py-1 font-game-display text-[8px] font-black uppercase"
+                                    style={{
+                                      backgroundColor: isEquipped
+                                        ? 'rgba(15,23,42,0.9)'
+                                        : cfg.primaryColor,
+                                      color: isEquipped ? cfg.emissiveColor : '#ffffff',
+                                    }}
+                                  >
+                                    {isEquipped ? `SLOT [${equippedIdx + 1}]` : `EQUIP S[${editingSlot + 1}]`}
+                                  </button>
+                                  {level < MAX_GEM_LEVEL && (
+                                    <button
+                                      type="button"
+                                      data-no-drag="true"
+                                      disabled={!canUpgrade}
+                                      onClick={() => handleUpgrade(card.elemId)}
+                                      className="game-chamfer-sm bg-amber-500/25 px-1.5 py-1 font-game-display text-[8px] font-black text-amber-200 disabled:opacity-35"
+                                    >
+                                      +{upgradeCost}◆
+                                    </button>
+                                  )}
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-no-drag="true"
+                                  disabled={!canUnlock}
+                                  onClick={() => handleShardUnlock(card.elemId)}
+                                  className="game-chamfer-sm w-full bg-violet-500/30 py-1 font-game-display text-[8px] font-black text-violet-200 disabled:opacity-40"
+                                >
+                                  UNLOCK ({GEM_SHARD_UNLOCK_COST}◆)
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+
+          {/* CENTER: OPEN 3D RIDER SHOWCASE (TOUCH ORBIT + PINCH ZOOM + COMPACT CAMERA DOCK) */}
+          <div className="pointer-events-none relative flex min-w-[130px] flex-1 flex-col items-center justify-between py-0.5">
+            <div className="text-center">
+              <p className="text-[8px] font-black tracking-[0.26em] text-slate-200/90 uppercase drop-shadow">
+                {riderConfig.codeName} // {riderConfig.shortName}
+              </p>
+              <ShimmerText
+                color={glowColor}
+                shimmerColor="#ffffff"
+                className="font-game-display text-xs font-black tracking-[0.18em] uppercase italic"
+                style={{ filter: `drop-shadow(0 0 10px ${accentColor}aa)` }}
+              >
+                {displayPedestalSubtitle}
+              </ShimmerText>
+            </div>
+
+            <div className="game-chamfer-sm pointer-events-auto flex items-center gap-1 bg-slate-950/78 px-2 py-1 text-[8px] font-black tracking-wider text-slate-300 uppercase ring-1 ring-white/15 backdrop-blur-md">
+              {CAMERA_PRESETS.map((p) => {
+                const active = camPreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleCameraPresetClick(p.id)}
+                    className={`cursor-pointer px-1.5 py-0.5 font-game-display uppercase ${
+                      active ? 'text-slate-950' : 'text-slate-300'
+                    }`}
+                    style={active ? { backgroundColor: glowColor } : undefined}
+                  >
+                    {p.id === 'weapon' ? 'ARM' : p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* RIGHT RAIL: SCROLLABLE SPECS + PINNED ALWAYS-VISIBLE DEPLOY BUTTON */}
+          <div className="pointer-events-auto flex min-h-0 w-[clamp(192px,29vw,250px)] shrink-0 flex-col justify-between gap-1.5">
+            <div className="game-scroll-touch flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {/* Compact Rider Unit Selector */}
+              <div
+                className="game-chamfer-sm game-panel-bezel p-1.5 ring-1 ring-white/10"
+                style={{ borderRight: `2px solid ${riderConfig.accentColor}` }}
+              >
+                <div className="grid grid-cols-2 gap-1">
+                  {RIDER_LIST.map((r) => {
+                    const active = r.id === selectedRiderId;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => handleSelectRiderWithGlitch(r.id)}
+                        className={`game-chamfer-sm cursor-pointer px-1.5 py-1 text-left ${
+                          active ? 'text-white' : 'bg-slate-950/80 text-slate-400'
+                        }`}
+                        style={
+                          active
+                            ? {
+                                background: `linear-gradient(125deg, ${r.accentColor}40 0%, rgba(15,23,42,0.96) 100%)`,
+                                borderLeft: `2px solid ${r.accentColor}`,
+                              }
+                            : undefined
+                        }
+                      >
+                        <p className="text-[7px] font-black tracking-wider uppercase" style={{ color: r.glowColor }}>
+                          {r.codeName}
+                        </p>
+                        <p className="font-game-display truncate text-[9px] font-black uppercase">
+                          {r.shortName}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Compact Hazard Difficulty Row */}
+              <div className="game-chamfer-sm game-panel-bezel p-1.5 ring-1 ring-white/10">
+                <div className="mb-1 flex items-center justify-between text-[7.5px] font-black uppercase">
+                  <span className="text-slate-300">HAZARD</span>
+                  <span style={{ color: diffConfig.accentColor }}>
+                    {diffConfig.shardRewardMult}× SHARDS
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-0.5">
+                  {DIFFICULTY_LIST.map((diff) => {
+                    const active = diff.id === selectedDifficulty;
+                    return (
+                      <button
+                        key={diff.id}
+                        type="button"
+                        onClick={() => onSelectDifficulty(diff.id)}
+                        className={`game-chamfer-sm cursor-pointer py-1 font-game-display text-[8px] font-black uppercase ${
+                          active ? 'text-slate-950' : 'bg-slate-950/80 text-slate-400'
+                        }`}
+                        style={active ? { backgroundColor: diff.accentColor } : undefined}
+                      >
+                        {diff.id === 'medium' ? 'MED' : diff.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Compact Armament Specs */}
+              <div
+                className="game-chamfer-sm game-panel-bezel p-2 ring-1 ring-white/12"
+                style={{ borderLeft: `3px solid ${accentColor}` }}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <h3 className="font-game-display truncate text-[10.5px] font-black text-white uppercase italic">
+                    {displayWeaponName}
+                  </h3>
+                  <span
+                    className="shrink-0 px-1 py-0.5 text-[7.5px] font-black uppercase"
+                    style={{ backgroundColor: `${accentColor}30`, color: glowColor }}
+                  >
+                    L{previewLevel}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-[7.5px]">
+                  <div>
+                    <span className="font-bold text-slate-400">PWR +{previewMultPct}%</span>
+                    <div className="mt-0.5 h-1 w-full bg-slate-900">
+                      <div
+                        className="h-full"
+                        style={{ width: `${statPowerPct}%`, backgroundColor: glowColor }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-400">
+                      SPD {(activeWeaponCfg.attackSpeed * riderConfig.attackSpeedMult).toFixed(1)}×
+                    </span>
+                    <div className="mt-0.5 h-1 w-full bg-slate-900">
+                      <div
+                        className="h-full bg-cyan-400"
+                        style={{ width: `${statSpeedPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <span className="font-bold text-slate-400">
+                      {isPhantomLocked
+                        ? `CRT ${Math.round(riderConfig.baseCritChance * 100)}%`
+                        : `RNG ${activeWeaponCfg.range.toFixed(1)}m`}
+                    </span>
+                    <div className="mt-0.5 h-1 w-full bg-slate-900">
+                      <div
+                        className="h-full bg-amber-400"
+                        style={{ width: `${statReachOrCritPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-1.5 space-y-0.5 border-t border-white/10 pt-1 text-[8.5px] text-slate-300">
+                  <p className="truncate">
+                    <strong className="text-amber-300">SKILL:</strong> {displaySkillName}
+                  </p>
+                  <p className="truncate">
+                    <strong className="text-cyan-300">PET:</strong> {displayPetName}
+                  </p>
+                  <p className="truncate">
+                    <strong className="text-rose-300">FIN:</strong>{' '}
+                    {riderConfig.signatureFinisherName ?? previewConfig.finisherName}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* PINNED ALWAYS-VISIBLE DEPLOY BUTTON */}
+            <div className="shrink-0 space-y-1">
+              <div className="flex items-center justify-between px-1 text-[8.5px]">
+                <span className="truncate font-bold text-slate-200 uppercase">
+                  <span style={{ color: selectedStage.accentColor }}>▸ </span>
+                  {selectedStage.name}
+                </span>
+                <span className="shrink-0 font-bold text-amber-300">+{scaledShardPreview}◆</span>
+              </div>
+              <MagneticGlowButton
+                disabled={engineStatus !== 'ready'}
+                onClick={onDeploy}
+                accentColor={isPhantomLocked ? '#06b6d4' : '#f43f5e'}
+                glowColor={isPhantomLocked ? '#67e8f9' : '#fde047'}
+                gradient={
+                  isPhantomLocked
+                    ? 'linear-gradient(105deg, #0284c7 0%, #06b6d4 48%, #e11d48 100%)'
+                    : 'linear-gradient(105deg, #e11d48 0%, #f97316 52%, #f59e0b 100%)'
+                }
+                className="w-full px-3 py-2 text-center"
+              >
+                <span className="font-game-display flex items-center justify-center gap-1.5 text-[11px] font-black tracking-[0.16em] text-white uppercase italic drop-shadow">
+                  ⚡{' '}
+                  {engineStatus === 'ready'
+                    ? isPhantomLocked
+                      ? 'DEPLOY // OVERCLOCK'
+                      : 'DEPLOY // HENSHIN!'
+                    : 'BOOTING...'}
+                </span>
+              </MagneticGlowButton>
+            </div>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div

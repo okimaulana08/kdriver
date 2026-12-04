@@ -7,6 +7,7 @@ import { useGameStore } from '../store/useGameStore';
 import { ShimmerText } from './motion/HoloEffects';
 import { MagneticGlowButton } from './motion/MagneticGlowButton';
 import { SpotlightBeamPanel } from './motion/SpotlightBeamPanel';
+import { useViewportMode } from './useViewportMode';
 
 interface ResultModalProps {
   onRetry: () => void;
@@ -65,6 +66,7 @@ export function ResultModal({ onRetry, onReturnToHub }: ResultModalProps) {
   const result = useGameStore((s) => s.stageResult);
   const saveRecord = useGameStore((s) => s.saveRecord);
   const selectedStageId = useGameStore((s) => s.selectedStageId);
+  const { isMobileLandscape } = useViewportMode();
 
   if (!result) return null;
 
@@ -77,6 +79,252 @@ export function ResultModal({ onRetry, onReturnToHub }: ResultModalProps) {
   const unlockedCfg = result.unlockedElementDrop
     ? getElementConfig(result.unlockedElementDrop)
     : null;
+
+  if (isMobileLandscape) {
+    return (
+      <div className="font-game-ui safe-inset-hud game-scroll-touch fixed inset-0 z-30 flex items-center justify-center overflow-y-auto select-none">
+        <div
+          className="pointer-events-none fixed inset-0 backdrop-blur-[4px]"
+          style={{
+            background: isVictory
+              ? 'radial-gradient(ellipse at 50% 42%, rgba(8,18,38,0.65) 0%, rgba(2,6,23,0.92) 82%)'
+              : 'radial-gradient(ellipse at 50% 42%, rgba(45,8,20,0.7) 0%, rgba(2,6,23,0.94) 80%)',
+          }}
+        />
+
+        <motion.div
+          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 12, scale: 0.97 }}
+          transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+          className="relative z-10 my-auto w-full max-w-3xl"
+        >
+          {/* Compact Top Status Header */}
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="game-skew-cta px-2.5 py-0.5 font-game-display text-[8.5px] font-black tracking-[0.2em] uppercase"
+                style={{
+                  backgroundColor: primaryAccent,
+                  color: isVictory ? '#020617' : '#ffffff',
+                }}
+              >
+                {isVictory ? '★ COMPLETE' : '⚠ DEFEATED'}
+              </span>
+              <h1 className="font-game-display text-xl leading-none font-black tracking-wider text-white uppercase italic">
+                {isVictory ? 'STAGE CLEARED!' : 'MISSION FAILED'}
+              </h1>
+              <span className="font-game-display text-[9.5px] font-bold tracking-[0.16em] text-slate-300 uppercase">
+                {stage.name}
+              </span>
+              <span
+                className="game-chamfer-sm px-1.5 py-0.5 font-game-display text-[8px] font-black text-slate-950 uppercase"
+                style={{ backgroundColor: diffConfig.accentColor }}
+              >
+                {diffConfig.label}
+              </span>
+            </div>
+
+            <div className="hidden shrink-0 items-center gap-2.5 text-right sm:flex">
+              <div>
+                <p className="text-[7.5px] font-bold tracking-widest text-slate-400 uppercase">BEST</p>
+                <p className="font-game-display text-xs font-black text-amber-300">
+                  {saveRecord.bestScore.toLocaleString()}
+                </p>
+              </div>
+              <div>
+                <p className="text-[7.5px] font-bold tracking-widest text-slate-400 uppercase">RANK</p>
+                <p className="font-game-display text-xs font-black text-cyan-300">
+                  {saveRecord.bestRank ?? '—'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <SpotlightBeamPanel
+            accentColor={primaryAccent}
+            glowColor={secondaryAccent}
+            className="game-scanlines p-3"
+          >
+            <div className="relative z-10 grid grid-cols-[138px_1fr] gap-3">
+              {/* Compact Left Rank Seal */}
+              <div
+                className="game-chamfer-sm flex flex-col items-center justify-between bg-slate-950/78 p-2.5 text-center"
+                style={{
+                  borderLeft: `3px solid ${rankTheme.accent}`,
+                  boxShadow: `inset 0 0 0 1px ${rankTheme.accent}44`,
+                }}
+              >
+                <span className="font-game-display text-[8px] font-bold tracking-[0.22em] text-slate-400 uppercase">
+                  EVALUATION
+                </span>
+                <div className="relative my-1.5 flex h-20 w-20 items-center justify-center">
+                  <div
+                    className="game-hex absolute inset-0 opacity-25"
+                    style={{ backgroundColor: rankTheme.accent }}
+                  />
+                  <div
+                    className="game-hex absolute inset-1.5 flex flex-col items-center justify-center bg-slate-950/92"
+                    style={{ boxShadow: `inset 0 0 18px ${rankTheme.glow}` }}
+                  >
+                    <span className="font-game-display text-[7px] font-bold tracking-[0.22em] text-slate-400 uppercase">
+                      RANK
+                    </span>
+                    <span
+                      className="font-game-display text-4xl leading-none font-black italic"
+                      style={{
+                        color: rankTheme.text,
+                        textShadow: `0 0 18px ${rankTheme.glow}`,
+                      }}
+                    >
+                      {result.rank}
+                    </span>
+                  </div>
+                </div>
+                <p
+                  className="font-game-display text-[9px] font-black tracking-[0.14em] uppercase"
+                  style={{ color: rankTheme.text }}
+                >
+                  {rankTheme.label}
+                </p>
+              </div>
+
+              {/* Compact Right Telemetry Deck */}
+              <div className="flex flex-col justify-between gap-2">
+                {/* Score + Time */}
+                <div
+                  className="game-chamfer-sm flex items-center justify-between bg-slate-950/80 px-3 py-1.5"
+                  style={{ borderLeft: `3px solid ${primaryAccent}` }}
+                >
+                  <div>
+                    <span className="text-[8px] font-bold tracking-[0.2em] text-slate-400 uppercase">
+                      BATTLE SCORE {result.isNewBest ? '• ★ NEW RECORD' : ''}
+                    </span>
+                    <p className="font-game-display text-2xl leading-tight font-black text-amber-300 italic">
+                      {result.score.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[8px] font-bold tracking-[0.2em] text-slate-400 uppercase">
+                      CLEAR TIME
+                    </span>
+                    <p className="font-game-display text-lg font-black text-white">
+                      {formatTime(result.clearTimeSec)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4 Metrics in a Single Horizontal Row */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  <div className="game-chamfer-sm border-l-2 border-cyan-400 bg-slate-950/75 px-2 py-1.5">
+                    <span className="block truncate text-[7.5px] font-bold text-slate-400 uppercase">
+                      REACTIONS
+                    </span>
+                    <p className="font-game-display text-sm font-black text-cyan-300">
+                      {result.reactionsTriggered}
+                    </p>
+                  </div>
+                  <div className="game-chamfer-sm border-l-2 border-rose-400 bg-slate-950/75 px-2 py-1.5">
+                    <span className="block truncate text-[7.5px] font-bold text-slate-400 uppercase">
+                      DMG TAKEN
+                    </span>
+                    <p className="font-game-display text-sm font-black text-rose-300">
+                      {result.damageTaken}
+                    </p>
+                  </div>
+                  <div className="game-chamfer-sm border-l-2 border-amber-400 bg-slate-950/75 px-2 py-1.5">
+                    <span className="block truncate text-[7.5px] font-bold text-slate-400 uppercase">
+                      COMBO/PD
+                    </span>
+                    <p className="font-game-display text-xs font-black text-white">
+                      {result.maxCombo} / <span className="text-sky-300">{result.perfectDodges}</span>
+                    </p>
+                  </div>
+                  <div className="game-chamfer-sm border-l-2 border-fuchsia-400 bg-slate-950/75 px-2 py-1.5">
+                    <span className="block truncate text-[7.5px] font-bold text-slate-400 uppercase">
+                      FINISHER
+                    </span>
+                    <p className="font-game-display truncate text-[10px] font-black">
+                      {result.defeatedBossWithFinisher ? (
+                        <span className="text-amber-300">+1.5K</span>
+                      ) : (
+                        <span className="text-slate-500">STD</span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Shards + Boss Core Unlock Strip */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    className="game-chamfer-sm flex flex-1 items-center justify-between px-2.5 py-1.5"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, rgba(245,158,11,0.22) 0%, rgba(15,23,42,0.85) 100%)',
+                      borderLeft: '3px solid #fbbf24',
+                    }}
+                  >
+                    <span className="font-game-display text-[9px] font-black tracking-[0.16em] text-amber-200 uppercase">
+                      ◆ SHARDS
+                    </span>
+                    <span className="font-game-display text-xs font-black text-amber-300">
+                      +{result.shardsEarned}{' '}
+                      <span className="text-[9.5px] text-amber-200/75">({saveRecord.gemShards})</span>
+                    </span>
+                  </div>
+
+                  {unlockedCfg && (
+                    <div
+                      className="game-chamfer-sm flex flex-1 items-center justify-between px-2.5 py-1.5"
+                      style={{
+                        background: `linear-gradient(90deg, ${unlockedCfg.primaryColor}38 0%, rgba(15,23,42,0.9) 100%)`,
+                        borderLeft: `3px solid ${unlockedCfg.emissiveColor}`,
+                      }}
+                    >
+                      <span
+                        className="font-game-display truncate text-[9px] font-black uppercase"
+                        style={{ color: unlockedCfg.emissiveColor }}
+                      >
+                        ★ UNLOCKED: {unlockedCfg.name}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Side-by-Side Action Buttons (Always visible inside 375px height!) */}
+            <div className="relative z-10 mt-2.5 flex items-center gap-2 border-t border-white/10 pt-2.5">
+              <MagneticGlowButton
+                onClick={onRetry}
+                accentColor={primaryAccent}
+                glowColor={secondaryAccent}
+                gradient={
+                  isVictory
+                    ? 'linear-gradient(105deg, #0284c7 0%, #06b6d4 50%, #f59e0b 100%)'
+                    : 'linear-gradient(105deg, #e11d48 0%, #f97316 52%, #f59e0b 100%)'
+                }
+                className="flex-1 px-4 py-2 text-center"
+              >
+                <span className="font-game-display text-xs font-black tracking-[0.18em] text-white uppercase italic">
+                  ↻ {isVictory ? 'REPLAY SECTOR' : 'RETRY MISSION'}
+                </span>
+              </MagneticGlowButton>
+
+              <button
+                type="button"
+                onClick={onReturnToHub}
+                className="game-chamfer-sm flex-1 cursor-pointer bg-slate-900/90 px-4 py-2 font-game-display text-[11px] font-black tracking-[0.18em] text-slate-100 uppercase ring-1 ring-white/20 active:scale-96"
+                style={{ borderRight: `3px solid ${secondaryAccent}` }}
+              >
+                ◀ ARMORY HUB
+              </button>
+            </div>
+          </SpotlightBeamPanel>
+        </motion.div>
+      </div>
+    );
+  }
 
   return (
     <div className="font-game-ui fixed inset-0 z-30 flex items-center justify-center overflow-hidden p-4 select-none sm:p-6">

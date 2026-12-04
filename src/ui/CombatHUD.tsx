@@ -4,9 +4,17 @@ import { getElementConfig } from '../game/data/elements';
 import { getRiderConfig } from '../game/data/riders';
 import { ULTIMATE_FORM_DURATION_SEC } from '../game/entities/PlayerRider';
 import { getGemLevel, getPhantomCoreLevel } from '../game/ProgressionSystem';
-import type { ElementId, StatusEffectId } from '../game/types/schema';
+import type { ElementId, InputAction, StatusEffectId } from '../game/types/schema';
 import { useGameStore } from '../store/useGameStore';
 import { FinisherCutIn } from './FinisherCutIn';
+import { MobileTouchControls } from './MobileTouchControls';
+import { requestLandscapeFullscreen, useViewportMode } from './useViewportMode';
+
+export interface CombatHUDProps {
+  onTouchMove?: (x: number, z: number) => void;
+  onTouchAction?: (action: InputAction) => void;
+  onToggleAudioMute?: () => void;
+}
 
 const GEM_ACTIVE_CLASSES: Readonly<Record<ElementId, string>> = {
   pyro: 'border-rose-400 bg-rose-500/25 shadow-[0_0_20px_rgba(244,63,94,0.45)] text-rose-100',
@@ -35,7 +43,13 @@ function formatClock(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function CombatHUD() {
+export function CombatHUD({
+  onTouchMove,
+  onTouchAction,
+  onToggleAudioMute,
+}: CombatHUDProps = {}) {
+  const { isMobileLandscape, showTouchControls } = useViewportMode();
+  const audioMuted = useGameStore((s) => s.audioMuted);
   const loadoutOrder = useGameStore((s) => s.loadoutOrder);
   const activeElement = useGameStore((s) => s.activeElement);
   const formTier = useGameStore((s) => s.formTier);
@@ -132,6 +146,318 @@ export function CombatHUD() {
         fromUltimate={finisherCinematicFromUltimate}
         riderId={finisherCinematicRiderId}
       />
+    );
+  }
+
+  // Dedicated Mobile Landscape / Pure-Touch Tablet Combat HUD + Ergonomic Multi-Touch Controls
+  // (Never renders both desktop bottom cards and touch buttons simultaneously!)
+  if (isMobileLandscape || showTouchControls) {
+    return (
+      <div className="safe-inset-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-hidden select-none">
+        {/* Screen Edge Impact Vignette Pulse */}
+        {perfectDodgeFlashId > 0 && (
+          <div
+            key={`pd-${perfectDodgeFlashId}`}
+            className="animate-edge-flash pointer-events-none fixed inset-0 z-10"
+            style={{
+              boxShadow: 'inset 0 0 70px rgba(34, 211, 238, 0.72), inset 0 0 26px rgba(255,255,255,0.45)',
+            }}
+          />
+        )}
+        {breakKickFlashId > 0 && (
+          <div
+            key={`bk-${breakKickFlashId}`}
+            className="animate-edge-flash pointer-events-none fixed inset-0 z-10"
+            style={{
+              boxShadow: 'inset 0 0 85px rgba(251, 191, 36, 0.85), inset 0 0 32px rgba(244,63,94,0.65)',
+            }}
+          />
+        )}
+
+        {/* Compact Cinematic Boss Intro Banner */}
+        {bossIntroBanner && (
+          <div
+            key={bossIntroBanner.id}
+            className="animate-boss-intro pointer-events-none fixed inset-0 z-30 flex items-center justify-center"
+          >
+            <div
+              className="w-full -skew-y-2 border-y-3 bg-slate-950/88 py-2.5 text-center shadow-2xl backdrop-blur-sm"
+              style={{
+                borderColor: bossIntroBanner.accentColor,
+                boxShadow: `0 0 36px ${bossIntroBanner.accentColor}77`,
+              }}
+            >
+              <div className="flex items-center justify-center gap-2 font-game-display text-[9px] font-black tracking-[0.26em] uppercase">
+                <span style={{ color: bossIntroBanner.accentColor }}>⚠ WARNING // BOSS</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-amber-300">
+                  {bossIntroBanner.difficultyLabel}
+                </span>
+              </div>
+              <h2
+                className="mt-0.5 font-game-display text-2xl font-black tracking-widest text-white uppercase italic"
+                style={{
+                  textShadow: `0 0 22px ${bossIntroBanner.accentColor}, 0 3px 12px rgba(0,0,0,0.95)`,
+                }}
+              >
+                {bossIntroBanner.bossName}
+              </h2>
+              <p className="font-mono text-[9.5px] font-bold tracking-[0.2em] text-slate-300 uppercase">
+                {bossIntroBanner.bossTitle}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* MOBILE TOP BAR: Left (Wave + Rider HP/Gauge) | Center (Boss/Target Bar + Banners) | Right (Combo + Quick Icons) */}
+        <div className="flex items-start justify-between gap-2">
+          {/* Top-Left: Wave Pill + Compact Rider HP & Gauge Card */}
+          <div className="flex shrink-0 flex-col gap-1">
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950/82 px-2 py-1 font-mono text-[9.5px] shadow backdrop-blur-md">
+              <span
+                className={`rounded px-1 py-0.5 text-[8px] font-black text-slate-950 uppercase ${
+                  selectedDifficulty === 'hell' ? 'animate-pulse' : ''
+                }`}
+                style={{ backgroundColor: diffConfig.accentColor }}
+              >
+                {selectedDifficulty === 'medium' ? 'MED' : diffConfig.label}
+              </span>
+              <span className="font-black text-cyan-300">
+                W{waveNumber}/{totalWaves}
+              </span>
+              <span className="text-slate-500">•</span>
+              <span className="text-slate-200">F:{aliveEnemyCount}</span>
+              <span className="text-slate-500">•</span>
+              <span className="text-amber-300">{formatClock(stageElapsedSec)}</span>
+            </div>
+
+            {/* Compact Rider HP + Driver/Overdrive Gauge */}
+            <div
+              className={`w-[178px] rounded-lg border bg-slate-950/82 px-2 py-1.5 font-mono shadow backdrop-blur-md ${
+                formTier === 'ULTIMATE'
+                  ? 'border-rose-400/90'
+                  : formTier === 'SUPER'
+                    ? isPhantom
+                      ? 'border-cyan-300/85'
+                      : 'border-amber-300/85'
+                    : 'border-slate-700/80'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[8.5px]">
+                <span className="font-black text-white uppercase">
+                  {formTier === 'ULTIMATE'
+                    ? `★ ULT ${superFormRemaining.toFixed(0)}s`
+                    : formTier === 'SUPER'
+                      ? `${isPhantom ? 'UPGRD' : 'SUPER'} ${superFormRemaining.toFixed(0)}s`
+                      : isPhantom
+                        ? 'UNIT-02'
+                        : 'K-DRIVER'}
+                </span>
+                <span className="font-bold text-emerald-300">
+                  {playerHp}/{playerMaxHp}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-[width] duration-150"
+                  style={{ width: `${playerHpPct}%` }}
+                />
+              </div>
+              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-150 ${
+                    formTier === 'ULTIMATE'
+                      ? 'bg-gradient-to-r from-rose-500 to-amber-300'
+                      : isPhantom
+                        ? 'bg-gradient-to-r from-cyan-500 to-sky-300'
+                        : 'bg-gradient-to-r from-amber-500 to-yellow-300'
+                  }`}
+                  style={{ width: `${gaugePct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Top-Center: Responsive Focused Target / Boss Bar + Compact Banners */}
+          <div className="flex min-w-0 flex-1 flex-col items-center">
+            {focusedEnemy && (
+              <div
+                className={`w-[min(42vw,286px)] rounded-lg border bg-slate-950/85 px-2.5 py-1.5 shadow-xl backdrop-blur-md ${
+                  focusedEnemy.tier === 'BOSS'
+                    ? 'border-rose-500/70'
+                    : 'border-indigo-500/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 font-mono text-[9.5px]">
+                  <div className="flex min-w-0 items-center gap-1">
+                    {focusedEnemy.tier === 'BOSS' && (
+                      <span className="shrink-0 rounded bg-rose-600 px-1 py-0.5 text-[7.5px] font-black text-white uppercase">
+                        P{focusedEnemy.bossPhase}
+                      </span>
+                    )}
+                    <span className="truncate font-bold text-slate-100 uppercase">
+                      {focusedEnemy.name}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-[9px] text-slate-300">
+                    {focusedEnemy.hp}/{focusedEnemy.maxHp}
+                  </span>
+                </div>
+
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-100 ${
+                      focusedEnemy.tier === 'BOSS'
+                        ? 'bg-gradient-to-r from-rose-600 via-red-500 to-orange-400'
+                        : 'bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-rose-500'
+                    }`}
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (focusedEnemy.hp / Math.max(1, focusedEnemy.maxHp)) * 100))}%`,
+                    }}
+                  />
+                </div>
+
+                {focusedEnemy.maxGuard > 0 && (
+                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-[width] duration-100"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (focusedEnemy.guard / Math.max(1, focusedEnemy.maxGuard)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+
+                <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[8px]">
+                  <span className={focusedEnemy.isStaggered ? 'animate-pulse font-black text-amber-300' : isLockedOn ? 'font-bold text-cyan-300' : 'text-slate-400'}>
+                    {focusedEnemy.isStaggered
+                      ? '★ STAGGERED!'
+                      : isLockedOn
+                        ? '◉ LOCKED'
+                        : '○ FREE CAM'}
+                  </span>
+                  <div className="flex items-center gap-1 overflow-hidden">
+                    {focusedEnemy.statuses.length > 0 ? (
+                      focusedEnemy.statuses.slice(0, 2).map((st) => (
+                        <span
+                          key={st.id}
+                          className={`rounded border px-1 py-0.25 text-[7.5px] font-bold uppercase ${STATUS_BADGE_CLASSES[st.id]}`}
+                        >
+                          {st.id}
+                        </span>
+                      ))
+                    ) : focusedEnemy.isTelegraphing ? (
+                      <span className="animate-pulse font-black text-rose-400">⚠ DODGE!</span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {waveBanner && (
+              <div
+                key={waveBanner.id}
+                className="animate-reaction-banner mt-1.5 flex flex-col items-center rounded-lg border bg-slate-950/90 px-3 py-1 font-mono shadow-xl backdrop-blur-md"
+                style={{ borderColor: waveBanner.accentColor }}
+              >
+                <span
+                  className="text-xs font-black tracking-widest uppercase"
+                  style={{ color: waveBanner.accentColor }}
+                >
+                  {waveBanner.title}
+                </span>
+                <span className="text-[8px] font-bold tracking-[0.14em] text-slate-200 uppercase">
+                  {waveBanner.subtitle}
+                </span>
+              </div>
+            )}
+
+            {reactionBanner && (
+              <div
+                key={reactionBanner.id}
+                className="animate-reaction-banner mt-1 flex flex-col items-center rounded-lg border bg-slate-950/90 px-3 py-1 font-mono shadow-xl backdrop-blur-md"
+                style={{ borderColor: reactionBanner.accentColor }}
+              >
+                <span
+                  className="text-sm font-black tracking-wider uppercase"
+                  style={{ color: reactionBanner.accentColor }}
+                >
+                  ⚡ {reactionBanner.title}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Top-Right: Mute / Fullscreen Utilities + Compact Combo Counter */}
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <div className="pointer-events-auto flex items-center gap-1">
+              {onToggleAudioMute && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onToggleAudioMute();
+                  }}
+                  aria-label="Toggle Audio Mute"
+                  className="flex h-7 w-7 touch-none items-center justify-center rounded-lg border border-slate-700/80 bg-slate-950/82 text-xs text-slate-200 active:scale-92"
+                >
+                  {audioMuted ? '🔇' : '🔊'}
+                </button>
+              )}
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void requestLandscapeFullscreen();
+                }}
+                aria-label="Fullscreen Landscape"
+                className="flex h-7 w-7 touch-none items-center justify-center rounded-lg border border-slate-700/80 bg-slate-950/82 text-xs text-cyan-300 active:scale-92"
+              >
+                ⛶
+              </button>
+            </div>
+
+            {comboCount > 0 && (
+              <div className="flex flex-col items-end font-mono">
+                <div className="font-game-display text-2xl leading-none font-black tracking-tighter text-amber-300 italic drop-shadow-[0_0_12px_rgba(251,191,36,0.72)]">
+                  {comboCount}
+                  <span className="ml-0.5 text-[10px] font-bold text-white not-italic">HITS</span>
+                </div>
+                {reactionCount > 0 && (
+                  <span className="mt-0.5 rounded border border-cyan-400/45 bg-slate-950/85 px-1.5 py-0.25 text-[8px] font-bold text-cyan-300 uppercase">
+                    RXN: {reactionCount}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* MOBILE BOTTOM VIRTUAL CONTROLS */}
+        <MobileTouchControls
+          isPhantom={isPhantom}
+          loadoutOrder={loadoutOrder}
+          activeElement={activeElement}
+          formTier={formTier}
+          formSwitchCooldown={formSwitchCooldown}
+          activeSkillCd={activeSkillCd}
+          activePetCd={activePetCd}
+          activeElementPetRemaining={activeElementPetRemaining}
+          riderKickCooldown={riderKickCooldown}
+          finisherCooldown={finisherCooldown}
+          canActivateSuper={canActivateSuper}
+          canActivateUltimateForm={canActivateUltimateForm}
+          canActivateUltimate={canActivateUltimate}
+          canBreakKick={canBreakKick}
+          warpCounterReady={warpCounterReady}
+          isLockedOn={isLockedOn}
+          gaugePct={gaugePct}
+          saveRecord={saveRecord}
+          onTouchMove={onTouchMove ?? (() => {})}
+          onTouchAction={onTouchAction ?? (() => {})}
+        />
+      </div>
     );
   }
 

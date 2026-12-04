@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import { useGameStore } from '../store/useGameStore';
+import { useViewportMode } from './useViewportMode';
 
 /**
  * Full-screen 2.35s Tokusatsu Stage Outcome Cut-In played in dramatic slow-motion orbit
@@ -8,6 +9,7 @@ import { useGameStore } from '../store/useGameStore';
 export function StageOutcomeCutIn() {
   const cutIn = useGameStore((s) => s.stageOutcomeCutIn);
   const selectedRiderId = useGameStore((s) => s.selectedRiderId);
+  const { isMobileLandscape } = useViewportMode();
   if (!cutIn) return null;
 
   const isVictory = cutIn.victory;
@@ -92,10 +94,18 @@ export function StageOutcomeCutIn() {
         </div>
 
         {/* Center Typography Slam */}
-        <div className="animate-outcome-title relative z-10 flex flex-col items-center px-10 text-center">
+        <div
+          className={`animate-outcome-title relative z-10 flex flex-col items-center text-center ${
+            isMobileLandscape ? 'px-5' : 'px-10'
+          }`}
+        >
           <div className="flex items-center gap-3">
             <span
-              className="game-skew-cta px-4 py-1 font-game-display text-xs font-black tracking-[0.3em] uppercase"
+              className={`game-skew-cta font-game-display font-black uppercase ${
+                isMobileLandscape
+                  ? 'px-3 py-0.5 text-[9.5px] tracking-[0.22em]'
+                  : 'px-4 py-1 text-xs tracking-[0.3em]'
+              }`}
               style={{
                 backgroundColor: accent,
                 color: isVictory ? '#020617' : '#ffffff',
@@ -107,7 +117,9 @@ export function StageOutcomeCutIn() {
           </div>
 
           <h1
-            className="mt-3 font-game-display text-6xl leading-none font-black tracking-wider text-white uppercase italic md:text-8xl"
+            className={`font-game-display leading-none font-black tracking-wider text-white uppercase italic ${
+              isMobileLandscape ? 'mt-2 text-4xl' : 'mt-3 text-6xl md:text-8xl'
+            }`}
             style={{
               textShadow: `0 0 36px ${accent}, 0 8px 28px rgba(0,0,0,0.95)`,
             }}
@@ -115,18 +127,22 @@ export function StageOutcomeCutIn() {
             {isVictory ? 'STAGE CLEARED!' : 'MISSION FAILED'}
           </h1>
 
-          <div className="mt-4 flex items-center gap-3">
+          <div className={`flex items-center gap-3 ${isMobileLandscape ? 'mt-2' : 'mt-4'}`}>
             <div
-              className="h-1 w-24 rounded-full"
+              className={`h-1 rounded-full ${isMobileLandscape ? 'w-12' : 'w-24'}`}
               style={{ background: `linear-gradient(90deg, transparent, ${accent})` }}
             />
-            <span className="font-game-ui text-sm font-bold tracking-[0.32em] text-slate-100 uppercase">
+            <span
+              className={`font-game-ui font-bold text-slate-100 uppercase ${
+                isMobileLandscape ? 'text-[10.5px] tracking-[0.2em]' : 'text-sm tracking-[0.32em]'
+              }`}
+            >
               {isVictory
                 ? `${cutIn.stageName} // ALL THREATS NEUTRALIZED`
                 : `${cutIn.stageName} // RIDER DEFEATED`}
             </span>
             <div
-              className="h-1 w-24 rounded-full"
+              className={`h-1 rounded-full ${isMobileLandscape ? 'w-12' : 'w-24'}`}
               style={{ background: `linear-gradient(90deg, ${accent}, transparent)` }}
             />
           </div>
@@ -134,19 +150,37 @@ export function StageOutcomeCutIn() {
       </div>
 
       {/* Cinema Letterbox Framing Bars */}
-      <div className="animate-cutin-letterbox fixed inset-x-0 top-0 flex h-14 origin-top items-center justify-between border-b border-white/15 bg-slate-950/95 px-8">
+      <div
+        className={`animate-cutin-letterbox fixed inset-x-0 top-0 flex origin-top items-center justify-between border-b border-white/15 bg-slate-950/95 ${
+          isMobileLandscape ? 'safe-px h-9' : 'h-14 px-8'
+        }`}
+      >
         <span
-          className="font-game-display text-[11px] font-black tracking-[0.34em] uppercase"
+          className={`font-game-display font-black uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.22em]' : 'text-[11px] tracking-[0.34em]'
+          }`}
           style={{ color: accent }}
         >
           {isVictory ? '★ K-DRIVER OPERATION COMPLETE ★' : '⚠ EMERGENCY DISENGAGE ⚠'}
         </span>
-        <span className="font-game-ui text-[11px] font-bold tracking-[0.26em] text-slate-400 uppercase">
+        <span
+          className={`font-game-ui font-bold text-slate-400 uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.18em]' : 'text-[11px] tracking-[0.26em]'
+          }`}
+        >
           {cutIn.stageName}
         </span>
       </div>
-      <div className="animate-cutin-letterbox fixed inset-x-0 bottom-0 flex h-14 origin-bottom items-center justify-center border-t border-white/15 bg-slate-950/95 px-8">
-        <span className="font-game-ui text-[11px] font-bold tracking-[0.28em] text-slate-300 uppercase">
+      <div
+        className={`animate-cutin-letterbox fixed inset-x-0 bottom-0 flex origin-bottom items-center justify-center border-t border-white/15 bg-slate-950/95 ${
+          isMobileLandscape ? 'safe-px h-9' : 'h-14 px-8'
+        }`}
+      >
+        <span
+          className={`font-game-ui font-bold text-slate-300 uppercase ${
+            isMobileLandscape ? 'text-[9px] tracking-[0.2em]' : 'text-[11px] tracking-[0.28em]'
+          }`}
+        >
           COMPILING TACTICAL BATTLE DEBRIEF...
         </span>
       </div>

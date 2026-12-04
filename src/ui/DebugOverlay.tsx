@@ -1,6 +1,8 @@
 import { useGameStore } from '../store/useGameStore';
+import { useViewportMode } from './useViewportMode';
 
 export function DebugOverlay() {
+  const { isMobileLandscape } = useViewportMode();
   const showDebugOverlay = useGameStore((s) => s.showDebugOverlay);
   const screenMode = useGameStore((s) => s.screenMode);
   const engineStatus = useGameStore((s) => s.engineStatus);
@@ -27,7 +29,13 @@ export function DebugOverlay() {
     fps >= 55 ? 'text-emerald-400' : fps >= 35 ? 'text-amber-400' : 'text-rose-400';
 
   return (
-    <div className="pointer-events-none fixed top-16 left-4 z-30 w-68 rounded-lg border border-cyan-500/35 bg-slate-950/85 p-3 font-mono text-xs shadow-xl backdrop-blur-md">
+    <div
+      className={`pointer-events-none fixed z-30 rounded-lg border border-cyan-500/35 bg-slate-950/85 font-mono shadow-xl backdrop-blur-md ${
+        isMobileLandscape
+          ? 'top-10 right-3 w-52 p-2 text-[10px]'
+          : 'top-16 left-4 w-68 p-3 text-xs'
+      }`}
+    >
       <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-1.5">
         <div>
           <p className="text-[10px] tracking-[0.2em] text-cyan-400 uppercase">
