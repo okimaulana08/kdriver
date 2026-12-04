@@ -153,7 +153,7 @@ export function CombatHUD({
   // (Never renders both desktop bottom cards and touch buttons simultaneously!)
   if (isMobileLandscape || showTouchControls) {
     return (
-      <div className="safe-inset-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-hidden select-none">
+      <div className="safe-inset-hud pointer-events-none absolute inset-0 z-20 flex flex-col justify-between overflow-hidden select-none">
         {/* Screen Edge Impact Vignette Pulse */}
         {perfectDodgeFlashId > 0 && (
           <div

@@ -15,6 +15,7 @@ import { StageOutcomeCutIn } from './ui/StageOutcomeCutIn';
 import { useViewportMode } from './ui/useViewportMode';
 
 export function App() {
+  const mainRef = useRef<HTMLElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const appRef = useRef<GameApp | null>(null);
 
@@ -24,6 +25,32 @@ export function App() {
   const loadLabel = useGameStore((s) => s.loadLabel);
   const screenMode = useGameStore((s) => s.screenMode);
   const { isPortraitMobile } = useViewportMode();
+
+  // Keep root shell locked to the true visible mobile viewport (prevents iOS/Android address-bar fixed-inset drift!)
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const syncViewportBounds = () => {
+      el.style.width = `${Math.round(vv.width)}px`;
+      el.style.height = `${Math.round(vv.height)}px`;
+      el.style.top = `${Math.round(vv.offsetTop)}px`;
+      el.style.left = `${Math.round(vv.offsetLeft)}px`;
+    };
+
+    syncViewportBounds();
+    vv.addEventListener('resize', syncViewportBounds);
+    vv.addEventListener('scroll', syncViewportBounds);
+    window.addEventListener('orientationchange', syncViewportBounds);
+
+    return () => {
+      vv.removeEventListener('resize', syncViewportBounds);
+      vv.removeEventListener('scroll', syncViewportBounds);
+      window.removeEventListener('orientationchange', syncViewportBounds);
+    };
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -97,7 +124,10 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <main className="relative h-[100dvh] w-[100dvw] touch-none overflow-hidden bg-slate-950">
+      <main
+        ref={mainRef}
+        className="fixed inset-0 h-[100dvh] w-[100dvw] touch-none overflow-hidden bg-slate-950"
+      >
         <div
           ref={mountRef}
           className={`h-full w-full touch-none ${
@@ -133,6 +163,7 @@ export function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.22 }}
+              className="pointer-events-none absolute inset-0"
             >
               <DamageNumbers />
               <CombatHUD

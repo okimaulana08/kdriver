@@ -82,7 +82,7 @@ export function ResultModal({ onRetry, onReturnToHub }: ResultModalProps) {
 
   if (isMobileLandscape) {
     return (
-      <div className="font-game-ui safe-inset-hud game-scroll-touch fixed inset-0 z-30 flex items-center justify-center overflow-y-auto select-none">
+      <div className="font-game-ui safe-inset-hud game-scroll-touch absolute inset-0 z-30 flex items-center justify-center overflow-y-auto select-none">
         <div
           className="pointer-events-none fixed inset-0 backdrop-blur-[4px]"
           style={{

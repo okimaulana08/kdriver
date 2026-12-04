@@ -359,7 +359,7 @@ export function LoadoutHub({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.2 }}
-        className="font-game-ui pointer-events-none fixed inset-0 z-20 flex flex-col justify-between overflow-hidden select-none"
+        className="font-game-ui pointer-events-none absolute inset-0 z-20 flex flex-col justify-between overflow-hidden select-none"
       >
         {/* Edge Framing Vignette keeping Center 3D Rider crisp */}
         <div

@@ -142,6 +142,7 @@ export class GameApp {
   private bossPullZ = 0;
   private ultimateSealSpawned = false;
   private telemetryCooldownSec = 0;
+  private resizeObserver: ResizeObserver | null = null;
   private disposed = false;
 
   // Reusable scratch objects (Zero-Allocation Hot Path)
@@ -282,6 +283,12 @@ export class GameApp {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('orientationchange', this.handleResize);
     window.visualViewport?.addEventListener('resize', this.handleResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.handleResize();
+      });
+      this.resizeObserver.observe(this.container);
+    }
   }
 
   public async init(): Promise<void> {
@@ -599,6 +606,8 @@ export class GameApp {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('orientationchange', this.handleResize);
     window.visualViewport?.removeEventListener('resize', this.handleResize);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
 
     this.loop.dispose();
     this.input.dispose();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from 'react';
+import { useEffect, useRef, type PointerEvent, type TouchEvent as ReactTouchEvent } from 'react';
 import { getElementConfig } from '../game/data/elements';
 import { getGemLevel, getPhantomCoreLevel } from '../game/ProgressionSystem';
 import type { ElementId, FormTier, InputAction, SaveRecord } from '../game/types/schema';
@@ -26,12 +26,98 @@ export interface MobileTouchControlsProps {
   onTouchAction: (action: InputAction) => void;
 }
 
-const STICK_MAX_RADIUS = 38;
-const STICK_DEADZONE = 0.12;
+export const STICK_MAX_RADIUS = 38;
+export const STICK_DEADZONE = 0.12;
+const CENTER_SNAP_RADIUS = 14;
+
+export interface JoystickVectorResult {
+  ox: number;
+  oy: number;
+  moveX: number;
+  moveZ: number;
+}
+
+export interface JoystickOriginResult {
+  originX: number;
+  originY: number;
+  mode: 'fixed-ring' | 'touch-origin';
+}
+
+/**
+ * Pure joystick origin resolver (unit-testable without DOM).
+ * - Tapping near ring center (<= 14px) anchors to exact touch point for jitter-free 360° drag.
+ * - Tapping a directional edge of the ring anchors to ring center so immediate press AND 360° rotation both work.
+ * - If a mobile browser reports a shifted getBoundingClientRect() offset relative to touch.clientX/Y,
+ *   automatically falls back to touch-start origin so movement can NEVER bias upward.
+ */
+export function resolveJoystickOrigin(
+  startX: number,
+  startY: number,
+  rectLeft: number,
+  rectTop: number,
+  rectWidth: number,
+  rectHeight: number
+): JoystickOriginResult {
+  const cx = rectLeft + rectWidth / 2;
+  const cy = rectTop + rectHeight / 2;
+  const maxSanityDist = Math.max(rectWidth, rectHeight) * 0.78;
+  const distFromRing = Math.hypot(startX - cx, startY - cy);
+
+  if (
+    !Number.isFinite(distFromRing) ||
+    distFromRing > maxSanityDist ||
+    distFromRing <= CENTER_SNAP_RADIUS
+  ) {
+    return { originX: startX, originY: startY, mode: 'touch-origin' };
+  }
+
+  return { originX: cx, originY: cy, mode: 'fixed-ring' };
+}
+
+/**
+ * Pure joystick math converting pointer/touch coordinates relative to origin into
+ * visual knob offset (ox, oy) and normalized camera-space movement (moveX, moveZ).
+ * +moveX = Right, +moveZ = Up/Forward, -moveZ = Down/Backward.
+ */
+export function computeJoystickOutput(
+  clientX: number,
+  clientY: number,
+  originX: number,
+  originY: number,
+  maxRadius = STICK_MAX_RADIUS,
+  deadzone = STICK_DEADZONE
+): JoystickVectorResult {
+  const dx = clientX - originX;
+  const dy = clientY - originY;
+  const dist = Math.hypot(dx, dy);
+  if (!Number.isFinite(dist) || dist < 0.0001) {
+    return { ox: 0, oy: 0, moveX: 0, moveZ: 0 };
+  }
+
+  const clampedDist = Math.min(dist, maxRadius);
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const ox = ux * clampedDist;
+  const oy = uy * clampedDist;
+
+  const norm = clampedDist / maxRadius;
+  if (norm <= deadzone) {
+    return { ox, oy, moveX: 0, moveZ: 0 };
+  }
+
+  const scaled = (norm - deadzone) / (1 - deadzone);
+  return {
+    ox,
+    oy,
+    moveX: ux * scaled,
+    moveZ: -uy * scaled,
+  };
+}
 
 /**
  * Multi-touch ergonomic Mobile Landscape Combat Controls:
- * - Left thumb: Zero-React-rerender Analog Virtual Joystick (DOM transform via ref) + 1-tap [1][2][3] Element Swap strip
+ * - Left thumb: Native { passive: false } multi-touch Virtual Analog Joystick (zero React re-renders per move,
+ *   tracked strictly by touch.identifier on window) + 1-tap [1][2][3] Element Swap strip
  * - Open canvas center/upper: 1-finger touch drag rotates 3D combat camera (handled directly by InputManager)
  * - Right thumb: Arc cluster (ATK / WARP, DODGE, SKILL, KICK / BREAK, PET, LOCK) + contextual HENSHIN [F] & FINISHER [R]
  */
@@ -57,79 +143,185 @@ export function MobileTouchControls({
   onTouchMove,
   onTouchAction,
 }: MobileTouchControlsProps) {
-  const baseRef = useRef<HTMLDivElement | null>(null);
+  const hitZoneRef = useRef<HTMLDivElement | null>(null);
+  const ringRef = useRef<HTMLDivElement | null>(null);
   const thumbRef = useRef<HTMLDivElement | null>(null);
-  const stickPointerIdRef = useRef<number | null>(null);
-  const centerRef = useRef({ x: 0, y: 0 });
+  const upChevronRef = useRef<HTMLSpanElement | null>(null);
+  const downChevronRef = useRef<HTMLSpanElement | null>(null);
+  const leftChevronRef = useRef<HTMLSpanElement | null>(null);
+  const rightChevronRef = useRef<HTMLSpanElement | null>(null);
+
+  const onTouchMoveRef = useRef(onTouchMove);
+  onTouchMoveRef.current = onTouchMove;
 
   useEffect(() => {
-    return () => {
-      onTouchMove(0, 0);
+    const hitZone = hitZoneRef.current;
+    if (!hitZone || typeof window === 'undefined') return;
+
+    let activeTouchId: number | null = null;
+    let activePointerId: number | null = null;
+    let originX = 0;
+    let originY = 0;
+
+    const setChevronGlow = (moveX: number, moveZ: number) => {
+      if (upChevronRef.current) {
+        upChevronRef.current.style.opacity = moveZ > 0.35 ? '1' : '0.45';
+      }
+      if (downChevronRef.current) {
+        downChevronRef.current.style.opacity = moveZ < -0.35 ? '1' : '0.45';
+      }
+      if (leftChevronRef.current) {
+        leftChevronRef.current.style.opacity = moveX < -0.35 ? '1' : '0.45';
+      }
+      if (rightChevronRef.current) {
+        rightChevronRef.current.style.opacity = moveX > 0.35 ? '1' : '0.45';
+      }
     };
-  }, [onTouchMove]);
 
-  const updateStickFromClient = (clientX: number, clientY: number) => {
-    const dx = clientX - centerRef.current.x;
-    const dy = clientY - centerRef.current.y;
-    const dist = Math.hypot(dx, dy);
-    const clampedDist = Math.min(dist, STICK_MAX_RADIUS);
-    const angle = dist > 0.0001 ? Math.atan2(dy, dx) : 0;
-    const ox = Math.cos(angle) * clampedDist;
-    const oy = Math.sin(angle) * clampedDist;
+    const applyClientPosition = (clientX: number, clientY: number) => {
+      const out = computeJoystickOutput(clientX, clientY, originX, originY);
+      if (thumbRef.current) {
+        thumbRef.current.style.transform = `translate3d(${out.ox.toFixed(1)}px, ${out.oy.toFixed(1)}px, 0)`;
+      }
+      setChevronGlow(out.moveX, out.moveZ);
+      onTouchMoveRef.current(out.moveX, out.moveZ);
+    };
 
-    if (thumbRef.current) {
-      thumbRef.current.style.transform = `translate3d(${ox.toFixed(1)}px, ${oy.toFixed(1)}px, 0)`;
-    }
+    const resetStick = () => {
+      activeTouchId = null;
+      activePointerId = null;
+      if (thumbRef.current) {
+        thumbRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+      }
+      setChevronGlow(0, 0);
+      onTouchMoveRef.current(0, 0);
+    };
 
-    const norm = clampedDist / STICK_MAX_RADIUS;
-    if (norm <= STICK_DEADZONE) {
-      onTouchMove(0, 0);
-      return;
-    }
+    const beginAt = (clientX: number, clientY: number) => {
+      const rect = ringRef.current?.getBoundingClientRect();
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const resolved = resolveJoystickOrigin(
+          clientX,
+          clientY,
+          rect.left,
+          rect.top,
+          rect.width,
+          rect.height
+        );
+        originX = resolved.originX;
+        originY = resolved.originY;
+      } else {
+        originX = clientX;
+        originY = clientY;
+      }
+      applyClientPosition(clientX, clientY);
+    };
 
-    const scaled = (norm - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-    const moveX = (ox / Math.max(1, clampedDist)) * scaled;
-    const moveZ = (-oy / Math.max(1, clampedDist)) * scaled;
-    onTouchMove(moveX, moveZ);
-  };
+    // ===== NATIVE { passive: false } MULTI-TOUCH HANDLERS (iOS Safari / Android Chrome / WebView) =====
+    const onTouchStart = (e: globalThis.TouchEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (activeTouchId !== null) return;
+      const touch = e.changedTouches[0];
+      if (!touch) return;
+      activeTouchId = touch.identifier;
+      activePointerId = null;
+      beginAt(touch.clientX, touch.clientY);
+    };
 
-  const resetStick = () => {
-    stickPointerIdRef.current = null;
-    if (thumbRef.current) {
-      thumbRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-    }
-    onTouchMove(0, 0);
-  };
+    const onWindowTouchMove = (e: globalThis.TouchEvent) => {
+      if (activeTouchId === null) return;
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i]!;
+        if (t.identifier === activeTouchId) {
+          e.preventDefault();
+          applyClientPosition(t.clientX, t.clientY);
+          return;
+        }
+      }
+    };
 
-  const handleStickDown = (e: PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
+    const onWindowTouchEnd = (e: globalThis.TouchEvent) => {
+      if (activeTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i]!.identifier === activeTouchId) {
+          resetStick();
+          return;
+        }
+      }
+      // Safety check: if activeTouchId vanished from active touches list, reset cleanly
+      let stillDown = false;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i]!.identifier === activeTouchId) {
+          stillDown = true;
+          break;
+        }
+      }
+      if (!stillDown) {
+        resetStick();
+      }
+    };
+
+    // ===== NON-TOUCH POINTER FALLBACK (Mouse / Stylus / Desktop Testing) =====
+    const onPointerDown = (e: globalThis.PointerEvent) => {
+      if (e.pointerType === 'touch') return; // Handled exclusively by native TouchEvents above!
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (activePointerId !== null) return;
+      activePointerId = e.pointerId;
+      beginAt(e.clientX, e.clientY);
+    };
+
+    const onWindowPointerMove = (e: globalThis.PointerEvent) => {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      e.preventDefault();
+      applyClientPosition(e.clientX, e.clientY);
+    };
+
+    const onWindowPointerUp = (e: globalThis.PointerEvent) => {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      resetStick();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        resetStick();
+      }
+    };
+
+    hitZone.addEventListener('touchstart', onTouchStart, { passive: false });
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+    window.addEventListener('touchend', onWindowTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onWindowTouchEnd, { passive: true });
+
+    hitZone.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerUp);
+
+    window.addEventListener('blur', resetStick);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      hitZone.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onWindowTouchMove);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', onWindowTouchEnd);
+
+      hitZone.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerUp);
+
+      window.removeEventListener('blur', resetStick);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      onTouchMoveRef.current(0, 0);
+    };
+  }, []);
+
+  const stopTouchBubble = (e: ReactTouchEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    if (stickPointerIdRef.current !== null) return;
-    const rect = baseRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    stickPointerIdRef.current = e.pointerId;
-    centerRef.current.x = rect.left + rect.width / 2;
-    centerRef.current.y = rect.top + rect.height / 2;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore synthetic events in tests
-    }
-    updateStickFromClient(e.clientX, e.clientY);
-  };
-
-  const handleStickMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (stickPointerIdRef.current !== e.pointerId) return;
-    e.preventDefault();
-    e.stopPropagation();
-    updateStickFromClient(e.clientX, e.clientY);
-  };
-
-  const handleStickUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (stickPointerIdRef.current !== e.pointerId) return;
-    e.preventDefault();
-    e.stopPropagation();
-    resetStick();
   };
 
   const fireAction = (action: InputAction) => (e: PointerEvent<HTMLButtonElement>) => {
@@ -142,9 +334,9 @@ export function MobileTouchControls({
   const henshinReady = canActivateSuper || canActivateUltimateForm;
 
   return (
-    <div className="pointer-events-none flex items-end justify-between gap-2 pb-0.5">
-      {/* BOTTOM-LEFT: Element Swap Strip + Analog Virtual Joystick */}
-      <div className="flex flex-col items-start gap-2">
+    <div className="pointer-events-none flex items-end justify-between gap-2 pb-1">
+      {/* BOTTOM-LEFT: Element Swap Strip + Generous Multi-Touch Analog Virtual Joystick */}
+      <div className="flex flex-col items-start gap-1.5">
         {/* 1-Tap Animation-Cancel Element Swap Strip (UNIT-01) OR Phantom Core Tag */}
         {isPhantom ? (
           <div className="game-chamfer-sm pointer-events-auto border border-cyan-400/50 bg-slate-950/82 px-2.5 py-1 font-mono text-[9px] font-black tracking-wider text-cyan-200 uppercase backdrop-blur-sm">
@@ -162,6 +354,7 @@ export function MobileTouchControls({
                 <button
                   key={gemId}
                   type="button"
+                  onTouchStart={stopTouchBubble}
                   onPointerDown={fireAction(swapAction)}
                   className={`game-chamfer-sm relative flex h-9 min-w-[58px] touch-none flex-col items-center justify-center border px-1.5 font-mono transition-transform active:scale-92 ${
                     isActive
@@ -196,50 +389,63 @@ export function MobileTouchControls({
           </div>
         )}
 
-        {/* Analog Virtual Joystick */}
+        {/* Generous Invisible Touch Hit Zone (126x126px) wrapping the 106px Visual Joystick Ring */}
         <div
-          ref={baseRef}
-          role="slider"
+          ref={hitZoneRef}
+          role="application"
           aria-label="Virtual Movement Joystick"
-          aria-valuenow={0}
-          onPointerDown={handleStickDown}
-          onPointerMove={handleStickMove}
-          onPointerUp={handleStickUp}
-          onPointerCancel={handleStickUp}
-          className="pointer-events-auto relative flex h-[106px] w-[106px] touch-none items-center justify-center rounded-full border-2 border-cyan-400/40 bg-slate-950/55 shadow-[inset_0_0_24px_rgba(6,182,212,0.18)] backdrop-blur-sm"
+          className="pointer-events-auto relative -ml-1 mb-0.5 flex h-[126px] w-[126px] touch-none items-center justify-center select-none"
         >
-          {/* Subtle Directional Crosshair Guides */}
-          <span className="pointer-events-none absolute top-2 text-[8px] font-black text-cyan-300/45">
-            ▲
-          </span>
-          <span className="pointer-events-none absolute bottom-2 text-[8px] font-black text-cyan-300/45">
-            ▼
-          </span>
-          <span className="pointer-events-none absolute left-2 text-[8px] font-black text-cyan-300/45">
-            ◀
-          </span>
-          <span className="pointer-events-none absolute right-2 text-[8px] font-black text-cyan-300/45">
-            ▶
-          </span>
-          <div className="pointer-events-none h-11 w-11 rounded-full border border-white/10" />
-
-          {/* Movable Thumb Knob (GPU translate3d, zero React state per move) */}
           <div
-            ref={thumbRef}
-            className="pointer-events-none absolute flex h-11 w-11 items-center justify-center rounded-full border-2 border-cyan-300/90 bg-gradient-to-br from-cyan-400/50 to-slate-900/90 shadow-[0_0_18px_rgba(34,211,238,0.55)]"
+            ref={ringRef}
+            className="pointer-events-none relative h-[106px] w-[106px] rounded-full border-2 border-cyan-400/45 bg-slate-950/55 shadow-[inset_0_0_24px_rgba(6,182,212,0.18)] backdrop-blur-sm"
           >
-            <span className="h-3 w-3 rounded-full bg-white/80" />
+            {/* Subtle Directional Crosshair Guides */}
+            <span
+              ref={upChevronRef}
+              className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 text-[9px] font-black text-cyan-300 opacity-45"
+            >
+              ▲
+            </span>
+            <span
+              ref={downChevronRef}
+              className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-black text-cyan-300 opacity-45"
+            >
+              ▼
+            </span>
+            <span
+              ref={leftChevronRef}
+              className="pointer-events-none absolute top-1/2 left-1.5 -translate-y-1/2 text-[9px] font-black text-cyan-300 opacity-45"
+            >
+              ◀
+            </span>
+            <span
+              ref={rightChevronRef}
+              className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-[9px] font-black text-cyan-300 opacity-45"
+            >
+              ▶
+            </span>
+            <div className="pointer-events-none absolute top-1/2 left-1/2 -mt-[22px] -ml-[22px] h-11 w-11 rounded-full border border-white/10" />
+
+            {/* Explicitly Centered Movable Thumb Knob (GPU translate3d, zero React state per move) */}
+            <div
+              ref={thumbRef}
+              className="pointer-events-none absolute top-1/2 left-1/2 -mt-[22px] -ml-[22px] flex h-11 w-11 items-center justify-center rounded-full border-2 border-cyan-300/90 bg-gradient-to-br from-cyan-400/50 to-slate-900/90 shadow-[0_0_18px_rgba(34,211,238,0.55)]"
+            >
+              <span className="h-3 w-3 rounded-full bg-white/85" />
+            </div>
           </div>
         </div>
       </div>
 
       {/* BOTTOM-RIGHT: Ergonomic Action Arc + Henshin [F] + Finisher [R] + Lock-On */}
-      <div className="pointer-events-none relative flex flex-col items-end gap-1.5">
+      <div className="pointer-events-none relative flex flex-col items-end gap-1.5 pb-1">
         {/* Top Utility & Ultimate Row: LOCK + HENSHIN [F] + FINISHER [R] */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           {/* Lock-On Toggle */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('LOCK_ON')}
             className={`game-chamfer-sm flex h-8 touch-none items-center gap-1 border px-2.5 font-game-display text-[9px] font-black tracking-wider uppercase active:scale-92 ${
               isLockedOn
@@ -254,6 +460,7 @@ export function MobileTouchControls({
           {/* Henshin / Overclock [F] Trigger */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('HENSHIN')}
             className={`game-chamfer-sm flex h-8 touch-none items-center gap-1 border px-2.5 font-game-display text-[9px] font-black tracking-wider uppercase active:scale-92 ${
               henshinReady
@@ -280,6 +487,7 @@ export function MobileTouchControls({
           {/* Ultimate Finisher [R] Trigger */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('FINISHER')}
             className={`game-chamfer-sm flex h-8 touch-none items-center gap-1 border px-2.5 font-game-display text-[9px] font-black tracking-wider uppercase active:scale-92 ${
               canActivateUltimate
@@ -300,11 +508,12 @@ export function MobileTouchControls({
           </button>
         </div>
 
-        {/* Lower Ergonomic Thumb Arc (168x136px cluster) */}
+        {/* Lower Ergonomic Thumb Arc (184x132px cluster) */}
         <div className="pointer-events-none relative h-[132px] w-[184px]">
           {/* KICK / BREAK KICK (Top-Left of Arc) */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('RIDER_KICK')}
             className={`pointer-events-auto absolute top-0 left-[14px] flex h-12 w-12 touch-none flex-col items-center justify-center rounded-full border-2 font-game-display uppercase backdrop-blur-sm active:scale-90 ${
               canBreakKick
@@ -325,6 +534,7 @@ export function MobileTouchControls({
           {/* SKILL [Q] (Upper-Center of Arc) */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('SKILL')}
             className={`pointer-events-auto absolute top-[4px] left-[72px] flex h-12 w-12 touch-none flex-col items-center justify-center rounded-full border-2 font-game-display uppercase backdrop-blur-sm active:scale-90 ${
               activeSkillCd <= 0
@@ -341,6 +551,7 @@ export function MobileTouchControls({
           {/* PET ASSIST [E] (Directly Above ATK) */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('PET')}
             className={`pointer-events-auto absolute top-[6px] right-[4px] flex h-11 w-11 touch-none flex-col items-center justify-center rounded-full border-2 font-game-display uppercase backdrop-blur-sm active:scale-90 ${
               activeElementPetRemaining > 0
@@ -363,6 +574,7 @@ export function MobileTouchControls({
           {/* DODGE / PERFECT EVADE (Left of ATK) */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('DODGE')}
             className="pointer-events-auto absolute bottom-[6px] left-[42px] flex h-[52px] w-[52px] touch-none flex-col items-center justify-center rounded-full border-2 border-sky-300/85 bg-slate-950/82 font-game-display text-sky-200 uppercase shadow-[0_0_16px_rgba(56,189,248,0.35)] backdrop-blur-sm active:scale-90"
           >
@@ -375,6 +587,7 @@ export function MobileTouchControls({
           {/* PRIMARY ATTACK / WARP COUNTER (Big Right-Thumb Anchor) */}
           <button
             type="button"
+            onTouchStart={stopTouchBubble}
             onPointerDown={fireAction('ATTACK')}
             className={`pointer-events-auto absolute right-0 bottom-0 flex h-[68px] w-[68px] touch-none flex-col items-center justify-center rounded-full border-2 font-game-display uppercase backdrop-blur-sm active:scale-90 ${
               warpCounterReady

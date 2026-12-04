@@ -22,11 +22,11 @@ export function DamageNumbers() {
       {perfectDodgeFlashId > 0 && (
         <div
           key={perfectDodgeFlashId}
-          className="animate-perfect-dodge-flash pointer-events-none fixed inset-0 z-10 border-4 border-cyan-400/70 bg-radial from-transparent via-cyan-500/10 to-cyan-500/35"
+          className="animate-perfect-dodge-flash pointer-events-none absolute inset-0 z-10 border-4 border-cyan-400/70 bg-radial from-transparent via-cyan-500/10 to-cyan-500/35"
         />
       )}
 
-      <div className="pointer-events-none fixed inset-0 z-15 overflow-hidden">
+      <div className="pointer-events-none absolute inset-0 z-15 overflow-hidden">
         {floatingTexts.map((item) => (
           <div
             key={item.id}

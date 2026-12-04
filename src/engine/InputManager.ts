@@ -211,7 +211,12 @@ export class InputManager {
     let activePad: GamepadSnapshotLike | null = null;
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i];
-      if (p && p.connected) {
+      // Ignore phantom mobile hardware entries (e.g. Android fingerprint/gpio devices with < 8 buttons and non-standard mapping)
+      if (
+        p &&
+        p.connected &&
+        (p.mapping === 'standard' || (p.axes.length >= 2 && p.buttons.length >= 8))
+      ) {
         activePad = p;
         break;
       }
