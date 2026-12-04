@@ -8,9 +8,14 @@ initPwaListeners();
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Service Worker registration may be unavailable in non-HTTPS dev contexts or private windows.
-    });
+    void navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
+      .catch(() => {
+        // Service Worker registration may be unavailable in non-HTTPS dev contexts or private windows.
+      });
   });
 }
 

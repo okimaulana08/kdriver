@@ -1,15 +1,15 @@
-/* Project K-DRIVER — Lightweight PWA Service Worker (v1)
- * - HTML navigations: Network-First (always pulls fresh Vercel deploy when online; falls back to cached shell offline)
- * - Static hashed bundles, icons, draco decoders & 3D game assets: Cache-First on-demand (avoids 22MB install precache bloat)
+/* Project K-DRIVER — WebAPK-Safe PWA Service Worker (v2)
+ * - HTML navigations: Network-First (always loads fresh deploy when online; offline cached fallback)
+ * - manifest.webmanifest & sw.js: Always bypass Cache-First so Android WebAPK updates reliably
+ * - Static hashed bundles, Draco decoders, icons & 3D assets: Cache-First on-demand
  */
-const SHELL_CACHE = 'kdriver-shell-v1';
-const RUNTIME_CACHE = 'kdriver-runtime-v1';
+const SHELL_CACHE = 'kdriver-shell-v2';
+const RUNTIME_CACHE = 'kdriver-runtime-v2';
 const VALID_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
 
 const PRECACHE_SHELL = [
   '/',
   '/index.html',
-  '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
@@ -45,17 +45,33 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (!url.protocol.startsWith('http')) return;
   if (url.origin !== self.location.origin) return;
 
-  // Never cache the service worker itself
-  if (url.pathname === '/sw.js') return;
+  // Never intercept service worker, manifest, or Vite dev internals
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname === '/manifest.webmanifest' ||
+    url.pathname.startsWith('/@vite') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
 
-  // HTML / SPA navigations -> Network-First so new deployments load immediately
+  // HTML / SPA navigations -> Network-First so new deployments & WebAPK launches never hang
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(request)
@@ -71,25 +87,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static runtime assets (JS/CSS chunks, Draco, icons, textures, models) -> Cache-First on-demand
+  // Static runtime assets (hashed JS/CSS chunks, Draco, icons, textures, models) -> Cache-First on-demand
   const isCacheableAsset =
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/draco/') ||
-    url.pathname.startsWith('/icons/') ||
-    url.pathname === '/manifest.webmanifest';
+    url.pathname.startsWith('/icons/');
 
   if (isCacheableAsset) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((response) => {
-          if (response && response.ok && response.status === 200) {
-            const copy = response.clone();
-            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        });
-      })
+      caches.open(RUNTIME_CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request)
+            .then((response) => {
+              if (response && response.ok && response.status === 200) {
+                cache.put(request, response.clone());
+              }
+              return response;
+            })
+            .catch(() => cached);
+        })
+      )
     );
   }
 });

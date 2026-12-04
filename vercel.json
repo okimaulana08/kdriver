@@ -31,7 +31,7 @@
       ]
     },
     {
-      "source": "/manifest.webmanifest",
+      "source": "/manifest\\.webmanifest",
       "headers": [
         {
           "key": "Content-Type",
@@ -39,23 +39,27 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     },
     {
-      "source": "/sw.js",
+      "source": "/sw\\.js",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
         }
       ]
     }
   ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|draco/|icons/|sw\\.js|manifest\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ]

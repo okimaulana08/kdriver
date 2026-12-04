@@ -6,7 +6,7 @@ import { classifyPwaInstallState } from '../ui/usePwaInstall';
 describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () => {
   const publicDir = resolve(process.cwd(), 'public');
 
-  it('ships a valid landscape fullscreen manifest.webmanifest with all icon files present on disk', () => {
+  it('ships a WebAPK-safe standalone manifest.webmanifest with all icon files present on disk', () => {
     const manifestPath = resolve(publicDir, 'manifest.webmanifest');
     expect(existsSync(manifestPath)).toBe(true);
 
@@ -16,14 +16,17 @@ describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () =>
       short_name: string;
       start_url: string;
       display: string;
+      display_override?: string[];
       orientation: string;
       icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
     };
 
     expect(manifest.short_name).toBe('K-DRIVER');
     expect(manifest.start_url).toBe('/');
-    expect(manifest.display).toBe('fullscreen');
-    expect(manifest.orientation).toBe('landscape');
+    // Android WebAPK requires standalone + orientation: any (fullscreen+landscape breaks WebAPK Activity launch)
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.display_override).toEqual(['standalone', 'minimal-ui']);
+    expect(manifest.orientation).toBe('any');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
     for (const icon of manifest.icons) {
@@ -38,7 +41,7 @@ describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () =>
     expect(statSync(appleIcon).size).toBeGreaterThan(1000);
   });
 
-  it('ships public/sw.js with install, activate, and fetch handlers', () => {
+  it('ships public/sw.js with install, activate, fetch handlers, and bypasses manifest caching', () => {
     const swPath = resolve(publicDir, 'sw.js');
     expect(existsSync(swPath)).toBe(true);
     const sw = readFileSync(swPath, 'utf-8');
@@ -46,6 +49,7 @@ describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () =>
     expect(sw).toContain("addEventListener('activate'");
     expect(sw).toContain("addEventListener('fetch'");
     expect(sw).toContain('skipWaiting');
+    expect(sw).toContain("url.pathname === '/manifest.webmanifest'");
   });
 
   it('classifies installed standalone, native prompt, iOS Safari, and manual install modes accurately', () => {
