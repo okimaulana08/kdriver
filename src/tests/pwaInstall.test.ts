@@ -3,53 +3,52 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { classifyPwaInstallState } from '../ui/usePwaInstall';
 
-describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () => {
-  const publicDir = resolve(process.cwd(), 'public');
+describe('VitePWA Config, Icons, Vercel Headers & Install State Classifier', () => {
+  const rootDir = process.cwd();
+  const publicDir = resolve(rootDir, 'public');
 
-  it('ships a WebAPK-safe standalone manifest.webmanifest with all icon files present on disk', () => {
-    const manifestPath = resolve(publicDir, 'manifest.webmanifest');
-    expect(existsSync(manifestPath)).toBe(true);
+  it('configures WebAPK-safe VitePWA manifest (standalone + orientation any + fresh WebAPK id) and ships all PNG icons', () => {
+    const viteCfg = readFileSync(resolve(rootDir, 'vite.config.ts'), 'utf-8');
+    expect(viteCfg).toContain('VitePWA(');
+    expect(viteCfg).toContain("registerType: 'autoUpdate'");
+    expect(viteCfg).toContain("display: 'standalone'");
+    expect(viteCfg).toContain("orientation: 'any'");
+    expect(viteCfg).toContain("start_url: '/?source=pwa'");
+    expect(viteCfg).toContain("id: '/?app=kdriver-v2'");
+    expect(viteCfg).toContain("navigateFallback: '/index.html'");
 
-    const raw = readFileSync(manifestPath, 'utf-8');
-    const manifest = JSON.parse(raw) as {
-      name: string;
-      short_name: string;
-      start_url: string;
-      display: string;
-      display_override?: string[];
-      orientation: string;
-      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
-    };
-
-    expect(manifest.short_name).toBe('K-DRIVER');
-    expect(manifest.start_url).toBe('/');
-    // Android WebAPK requires standalone + orientation: any (fullscreen+landscape breaks WebAPK Activity launch)
-    expect(manifest.display).toBe('standalone');
-    expect(manifest.display_override).toEqual(['standalone', 'minimal-ui']);
-    expect(manifest.orientation).toBe('any');
-    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
-
-    for (const icon of manifest.icons) {
-      const rel = icon.src.replace(/^\//, '');
+    const requiredIcons = [
+      'icons/icon-192.png',
+      'icons/icon-512.png',
+      'icons/icon-512-maskable.png',
+      'icons/apple-touch-icon.png',
+    ];
+    for (const rel of requiredIcons) {
       const fullPath = resolve(publicDir, rel);
       expect(existsSync(fullPath)).toBe(true);
       expect(statSync(fullPath).size).toBeGreaterThan(1000);
     }
-
-    const appleIcon = resolve(publicDir, 'icons/apple-touch-icon.png');
-    expect(existsSync(appleIcon)).toBe(true);
-    expect(statSync(appleIcon).size).toBeGreaterThan(1000);
   });
 
-  it('ships public/sw.js with install, activate, fetch handlers, and bypasses manifest caching', () => {
-    const swPath = resolve(publicDir, 'sw.js');
-    expect(existsSync(swPath)).toBe(true);
-    const sw = readFileSync(swPath, 'utf-8');
-    expect(sw).toContain("addEventListener('install'");
-    expect(sw).toContain("addEventListener('activate'");
-    expect(sw).toContain("addEventListener('fetch'");
-    expect(sw).toContain('skipWaiting');
-    expect(sw).toContain("url.pathname === '/manifest.webmanifest'");
+  it('configures vercel.json to exclude Workbox/PWA files from SPA rewrites and disable SW/manifest stale caching', () => {
+    const vercelRaw = readFileSync(resolve(rootDir, 'vercel.json'), 'utf-8');
+    const vercel = JSON.parse(vercelRaw) as {
+      rewrites: Array<{ source: string; destination: string }>;
+      headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    };
+
+    const spaRewrite = vercel.rewrites[0]?.source ?? '';
+    expect(spaRewrite).toContain('workbox-');
+    expect(spaRewrite).toContain('manifest');
+    expect(spaRewrite).toContain('registerSW');
+
+    const manifestHeader = vercel.headers.find((h) => h.source.includes('manifest'));
+    expect(manifestHeader).toBeDefined();
+    expect(
+      manifestHeader?.headers.some(
+        (kv) => kv.key === 'Cache-Control' && kv.value.includes('max-age=0')
+      )
+    ).toBe(true);
   });
 
   it('classifies installed standalone, native prompt, iOS Safari, and manual install modes accurately', () => {
@@ -75,7 +74,8 @@ describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () =>
       classifyPwaInstallState({
         isStandalone: false,
         hasDeferredPrompt: false,
-        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1',
         maxTouchPoints: 5,
       })
     ).toBe('ios-guide');
@@ -84,7 +84,8 @@ describe('PWA Manifest, Icons, Service Worker & Install State Classifier', () =>
       classifyPwaInstallState({
         isStandalone: false,
         hasDeferredPrompt: false,
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
         maxTouchPoints: 5,
       })
     ).toBe('ios-guide');
